@@ -14,8 +14,12 @@ barimet.com.ar (Cloudflare)
         │  Tunnel QUIC
         ▼
 Nginx (puerto 80)
-        ├── /                  → /var/www/barimet/index.html
-        ├── /chalten           → /var/www/barimet/chalten.html
+         ├── /                  → /var/www/barimet/index.html (viento 24 h)
+         ├── /ahora/            → /var/www/barimet/ahora/index.html (último dato de cada estación)
+         ├── /chalten           → /var/www/barimet/chalten.html
+         ├── /vientos/          → /var/www/barimet/vientos/index.html
+         ├── /vientos2/         → /var/www/barimet/vientos2/index.html (redirige a /)
+
         ├── /api/              → FastAPI (puerto 8080)
         └── /data/             → FastAPI (puerto 8080)
         │
@@ -32,10 +36,13 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 - `~/barimet/estaciones.py` — dicts ESTACIONES y CHALTEN con passkeys, nombres y alturas (no va al repo)
 - `~/barimet/estaciones.example.py` — ejemplo sin passkeys reales (va al repo)
 - `~/barimet/.env` — variables de entorno (no va al repo)
-- `~/barimet/index.html` — página web principal
+- `~/barimet/index.html` — página principal: viento medio y ráfaga de las últimas 24 h (gráfico en el navegador)
+- `~/barimet/ahora/index.html` — cards con el último dato de cada estación
 - `~/barimet/chalten.html` — página para estaciones de Chaltén
-- `/var/www/barimet/index.html` — página servida por nginx
+- `/var/www/barimet/index.html` y `/var/www/barimet/ahora/index.html` — copias servidas por nginx (copiar después de editar en `~/barimet`)
 - `/var/www/barimet/chalten.html` — página /chalten servida por nginx
+- `/var/www/barimet/vientos/index.html` — página /vientos servida por nginx
+- `/var/www/barimet/vientos/rosa_de_vientos_*.png` — figuras mostradas en /vientos (una por estación)
 - `~/.cloudflared/config.yml` — configuración del tunnel Cloudflare
 - `/etc/nginx/sites-available/barimet` — configuración de Nginx
 - `/etc/systemd/system/barimet.service` — servicio systemd de uvicorn
@@ -69,6 +76,7 @@ DATABASE_URL=postgresql://tomi:PASSWORD@localhost/barimet
 | `/data/report/` | POST | Recibe datos de las estaciones (form-urlencoded) |
 | `/api/estaciones` | GET | Último dato de cada estación (excluye CHALTEN) |
 | `/api/chalten` | GET | Último dato de cada estación de Chaltén |
+| `/api/viento/{estacion}?horas=24` | GET | Serie de viento (columnas `t`, `medio`, `racha`, `dir`); `estacion` es el nombre sin tildes o el PASSKEY; máximo 48 h |
 | `/` | GET | Estado del servidor |
 
 ## Base de datos
@@ -78,6 +86,8 @@ sudo -u postgres psql -d barimet
 ```
 
 ### Tabla mediciones
+
+Índice `mediciones_estacion_ts` en `(estacion_id, timestamp DESC)`: sin él cada consulta por estación lee los millones de filas (~1 s). Si se recrea la base: `CREATE INDEX CONCURRENTLY mediciones_estacion_ts ON mediciones (estacion_id, timestamp DESC);`. El último dato por estación se busca con un CTE recursivo que salta por el índice (`ultimas_mediciones()` en `main.py`); un `GROUP BY estacion_id` no usa el índice.
 
 Columnas: `id`, `estacion_id` (PASSKEY de la estación), `timestamp`, `temp_c`, `temp_interior_c`, `humedad`, `humedad_interior`, `viento_vel`, `viento_racha`, `viento_dir`, `presion_rel`, `presion_abs`, `lluvia_rate`, `lluvia_hora`, `lluvia_dia`, `lluvia_semana`, `lluvia_mes`, `lluvia_anio`, `radiacion_solar`, `uv`
 
@@ -101,21 +111,22 @@ def inhg_a_hpa(i): return round(float(i) * 33.8639, 1)
 
 ## Estaciones registradas
 
-Los PASSKEY de las estaciones se identifican en el frontend en el objeto `ESTACIONES` dentro de `index.html`. Agregar nuevas estaciones ahí con su nombre descriptivo y altura en msnm.
+Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTACIONES` y `CHALTEN`. Agregar nuevas estaciones ahí con su nombre y altura en msnm, y reiniciar `barimet`. No escribir PASSKEY en archivos del repo.
 
-| PASSKEY | Nombre | Altura |
-|---|---|---|
-| `D42CC28A6F2389B873ABB1F5D0729410` | Belgrano | 880 msnm |
-| `fortin` | Fortín | 860 msnm |
-| `DC3CCEADB75D00DB861BD419CA4FDBB2` | Frey | 1770 msnm |
+| Nombre | Altura |
+|---|---|
+| Belgrano | 880 msnm |
+| Fortín | 860 msnm |
+| Moreno | 780 msnm |
+| Frey | 1770 msnm |
 
 ### Estaciones Chaltén (en `/chalten`)
 
-| PASSKEY | Nombre | Altura |
-|---|---|---|
-| `PUmH8FK0` | China | 2000 msnm |
-| `jBEZGKDG` | Termo | 1500 msnm |
-| `Of4gN8ev` | Repe | 1200 msnm |
+| Nombre | Altura |
+|---|---|
+| China | 2000 msnm |
+| Termo | 1500 msnm |
+| Repe | 1200 msnm |
 
 ## Pendiente
 
@@ -123,9 +134,17 @@ Los PASSKEY de las estaciones se identifican en el frontend en el objeto `ESTACI
 
 ## Página web
 
-- Muestra una card por estación con último dato
+- `/` muestra viento medio (promedio, línea) y ráfaga (área translúcida entre el medio y la ráfaga máxima) de las últimas 24 h. Checkboxes por estación (Moreno tildada por defecto); varias se superponen, cada una con un color fijo. Selección en la URL: `/?estaciones=moreno,frey`. El gráfico se dibuja en el navegador en SVG, sin librerías, con datos de `/api/viento/`; agrupa en intervalos de ~2 px (unos 3 min en escritorio, 11 en celular). Se actualiza cada minuto.
+  - Arriba del gráfico, una fila por estación: flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba) y "último HH:MM:SS". Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
+  - El área de ráfaga va del medio a la máxima del intervalo, no de la mínima a la máxima: la ráfaga ya viene calculada por la estación cada ~16 s, y su mínimo dentro de un intervalo depende del largo del intervalo y puede quedar por debajo del medio.
+  - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/chalten`, `/vientos/`) tienen el script de GoatCounter.
+- `/ahora/` muestra una card por estación con último dato
 - Actualiza automáticamente cada 10 segundos via fetch a `/api/estaciones`
 - `/chalten` muestra estaciones de Chaltén con fetch a `/api/chalten`
+- `/vientos/` muestra cinco rosas de vientos (Varadero, Lynch, Frey, Belgrano y Fortín) en una grilla de 3 columnas
+- `~/rosadevientos/rosa_de_vientos.py <estacion>` consulta las últimas 2 horas de viento en PostgreSQL y genera `rosa_de_vientos_<estacion>.png`; usar `/home/tomi/.venv/barimet/bin/python`
+- Para regenerar todas: `for e in varadero lynch frey belgrano fortin; do /home/tomi/.venv/barimet/bin/python ~/rosadevientos/rosa_de_vientos.py $e; done` y copiar los PNG a `/var/www/barimet/vientos/`
+- `/vientos2/` redirige a `/` (antes mostraba un PNG de `~/rosadevientos/viento_tiempo.py`, ya no se usa)
 - Indicador online/offline (verde/rojo) según si el último dato tiene menos de 5 minutos
 - Muestra: temperatura / punto de rocío, humedad (con barra), viento / racha con flecha direccional, presión relativa y absoluta, radiación solar, UV
 

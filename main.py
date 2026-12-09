@@ -1,11 +1,12 @@
-from fastapi import FastAPI, Request
-from sqlalchemy import create_engine, Column, Integer, Float, DateTime, String
+from fastapi import FastAPI, HTTPException, Request
+from sqlalchemy import create_engine, Column, Integer, Float, DateTime, String, text
 from sqlalchemy.orm import DeclarativeBase, Session
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import math
 import logging
 import re
+import unicodedata
 
 import os
 from dotenv import load_dotenv
@@ -154,26 +155,33 @@ def punto_rocio(temp_c, humedad, presion_hpa=None):
     gamma = (17.27 * temp_c) / (temp_c + 237.3) + math.log(humedad / 100.0)
     return round(237.3 * gamma / (17.27 - gamma), 1)
 
+# Última medición de cada estación. Recorre el índice (estacion_id, timestamp DESC)
+# saltando de estación en estación, en vez de leer toda la tabla con GROUP BY.
+ULTIMAS_IDS = text("""
+    WITH RECURSIVE ids AS (
+        (SELECT estacion_id FROM mediciones ORDER BY estacion_id LIMIT 1)
+        UNION ALL
+        SELECT (SELECT m.estacion_id FROM mediciones m
+                WHERE m.estacion_id > ids.estacion_id
+                ORDER BY m.estacion_id LIMIT 1)
+        FROM ids WHERE ids.estacion_id IS NOT NULL
+    )
+    SELECT u.id FROM ids
+    CROSS JOIN LATERAL (
+        SELECT id FROM mediciones m
+        WHERE m.estacion_id = ids.estacion_id
+        ORDER BY m.timestamp DESC LIMIT 1
+    ) u
+""")
+
+def ultimas_mediciones(session):
+    ids = session.execute(ULTIMAS_IDS).scalars().all()
+    return session.query(Medicion).filter(Medicion.id.in_(ids)).all()
+
 @app.get("/api/estaciones")
 def todas_estaciones():
     with Session(engine) as session:
-        # Subconsulta: último timestamp por estación
-        from sqlalchemy import func
-        ultimos = (
-            session.query(
-                Medicion.estacion_id,
-                func.max(Medicion.timestamp).label("ultimo")
-            )
-            .group_by(Medicion.estacion_id)
-            .subquery()
-        )
-        # Join para traer todos los datos de esa fila
-        mediciones = (
-            session.query(Medicion)
-            .join(ultimos, (Medicion.estacion_id == ultimos.c.estacion_id) & 
-                           (Medicion.timestamp == ultimos.c.ultimo))
-            .all()
-        )
+        mediciones = ultimas_mediciones(session)
         mediciones_dict = {m.estacion_id: m for m in mediciones}
         resultado = []
         vistos = set()
@@ -221,21 +229,7 @@ def todas_estaciones():
 @app.get("/api/chalten")
 def estaciones_chalten():
     with Session(engine) as session:
-        from sqlalchemy import func
-        ultimos = (
-            session.query(
-                Medicion.estacion_id,
-                func.max(Medicion.timestamp).label("ultimo")
-            )
-            .group_by(Medicion.estacion_id)
-            .subquery()
-        )
-        mediciones = (
-            session.query(Medicion)
-            .join(ultimos, (Medicion.estacion_id == ultimos.c.estacion_id) & 
-                           (Medicion.timestamp == ultimos.c.ultimo))
-            .all()
-        )
+        mediciones = ultimas_mediciones(session)
         mediciones_dict = {m.estacion_id: m for m in mediciones}
         resultado = []
         for estacion_id, info in CHALTEN.items():
@@ -259,3 +253,34 @@ def estaciones_chalten():
                 "vin": m.vin,
             })
         return resultado
+
+def normalizar(texto):
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+
+HORAS_MAX = 48
+
+@app.get("/api/viento/{estacion}")
+def viento(estacion: str, horas: float = 4):
+    """Serie de viento medio, ráfaga y dirección de una estación, en columnas (para graficar en el navegador)"""
+    clave = normalizar(estacion)
+    passkey, info = next(((p, i) for p, i in {**ESTACIONES, **CHALTEN}.items()
+                          if clave in (normalizar(i["nombre"]), normalizar(p))), (None, None))
+    if passkey is None:
+        raise HTTPException(status_code=404, detail=f"Estación desconocida: {estacion}")
+    horas = min(max(horas, 0.25), HORAS_MAX)
+    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    with Session(engine) as session:
+        filas = session.execute(
+            text("""SELECT timestamp, viento_vel, viento_racha, viento_dir FROM mediciones
+                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
+            {"p": passkey, "desde": desde},
+        ).all()
+    return {
+        "estacion": info["nombre"],
+        "altura": info.get("altura"),
+        "horas": horas,
+        "t": [int(f.timestamp.timestamp()) for f in filas],
+        "medio": [f.viento_vel for f in filas],
+        "racha": [f.viento_racha for f in filas],
+        "dir": [f.viento_dir for f in filas],
+    }
