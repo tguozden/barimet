@@ -63,6 +63,41 @@ def valor(datos, clave, conv=float):
         return None
     return conv(v)
 
+def primero(datos, claves, conv=float):
+    """el primer campo de la lista que la estación mande (por ej. lluvia común o piezoeléctrica)"""
+    for c in claves:
+        if c in datos:
+            return valor(datos, c, conv)
+    return None
+
+def medicion_ecowitt(datos, timestamp=None):
+    """Medicion a partir de los campos del protocolo Ecowitt/Wunderground (en imperial).
+    La usan el POST de /data/report/ y el servicio MQTT (mqtt_ingesta.py)."""
+    vin_raw = datos.get("vin") or datos.get("Vin")
+    return Medicion(
+        estacion_id     = datos.get("PASSKEY"),
+        timestamp       = timestamp or datetime.now(timezone.utc),
+        temp_c          = valor(datos, "tempf", f_a_c),
+        temp_interior_c = valor(datos, "tempinf", f_a_c),
+        humedad         = valor(datos, "humidity", entero),
+        humedad_interior= valor(datos, "humidityin", entero),
+        viento_vel      = valor(datos, "windspeedmph", mph_a_kmh),
+        viento_racha    = valor(datos, "windgustmph", mph_a_kmh),
+        viento_dir      = valor(datos, "winddir", entero),
+        presion_rel     = valor(datos, "baromrelin", inhg_a_hpa),
+        presion_abs     = valor(datos, "baromabsin", inhg_a_hpa),
+        # las estaciones con pluviómetro piezoeléctrico (WS90) mandan *_piezo
+        lluvia_rate     = primero(datos, ["rainratein", "rrain_piezo"], in_a_mm),
+        lluvia_hora     = primero(datos, ["hourlyrainin", "hrain_piezo"], in_a_mm),
+        lluvia_dia      = primero(datos, ["dailyrainin", "drain_piezo"], in_a_mm),
+        lluvia_semana   = primero(datos, ["weeklyrainin", "wrain_piezo"], in_a_mm),
+        lluvia_mes      = primero(datos, ["monthlyrainin", "mrain_piezo"], in_a_mm),
+        lluvia_anio     = primero(datos, ["yearlyrainin", "yrain_piezo"], in_a_mm),
+        radiacion_solar = valor(datos, "solarradiation"),
+        uv              = valor(datos, "uv" if "uv" in datos else "UV", entero),  # china manda "UV"
+        vin             = float(vin_raw) if vin_raw else None,
+    )
+
 from estaciones import ESTACIONES, CHALTEN
 
 CHALTEN_PASSKEYS = set(CHALTEN.keys())
@@ -82,29 +117,7 @@ logging.getLogger("uvicorn.access").addFilter(_OcultarPassword())
 async def _procesar_datos(request: Request):
     datos = await request.form()
 
-    vin_raw = datos.get("vin") or datos.get("Vin")
-    medicion = Medicion(
-        estacion_id     = datos.get("PASSKEY"),
-        timestamp       = datetime.now(timezone.utc),
-        temp_c          = valor(datos, "tempf", f_a_c),
-        temp_interior_c = valor(datos, "tempinf", f_a_c),
-        humedad         = valor(datos, "humidity", entero),
-        humedad_interior= valor(datos, "humidityin", entero),
-        viento_vel      = valor(datos, "windspeedmph", mph_a_kmh),
-        viento_racha    = valor(datos, "windgustmph", mph_a_kmh),
-        viento_dir      = valor(datos, "winddir", entero),
-        presion_rel     = valor(datos, "baromrelin", inhg_a_hpa),
-        presion_abs     = valor(datos, "baromabsin", inhg_a_hpa),
-        lluvia_rate     = valor(datos, "rainratein", in_a_mm),
-        lluvia_hora     = valor(datos, "hourlyrainin", in_a_mm),
-        lluvia_dia      = valor(datos, "dailyrainin", in_a_mm),
-        lluvia_semana   = valor(datos, "weeklyrainin", in_a_mm),
-        lluvia_mes      = valor(datos, "monthlyrainin", in_a_mm),
-        lluvia_anio     = valor(datos, "yearlyrainin", in_a_mm),
-        radiacion_solar = valor(datos, "solarradiation"),
-        uv              = valor(datos, "uv" if "uv" in datos else "UV", entero),  # china manda "UV"
-        vin            = float(vin_raw) if vin_raw else None,
-    )
+    medicion = medicion_ecowitt(datos)
 
     with Session(engine) as session:
         session.add(medicion)

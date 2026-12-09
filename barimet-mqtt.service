@@ -1,0 +1,16 @@
+[Unit]
+Description=BariMet ingesta MQTT
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=tomi
+WorkingDirectory=/home/tomi/barimet
+ExecStart=/home/tomi/.venv/barimet/bin/python mqtt_ingesta.py
+Restart=always
+RestartSec=10
+# los mensajes que no se guardan quedan en journalctl -u barimet-mqtt
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

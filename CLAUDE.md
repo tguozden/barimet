@@ -33,6 +33,8 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 ## Archivos importantes
 
 - `~/barimet/main.py` — API FastAPI (recibe datos, sirve endpoints)
+- `~/barimet/mqtt_ingesta.py` — servicio `barimet-mqtt`: se suscribe a un tópico MQTT y guarda en `mediciones` (ver "Estación por MQTT")
+- `~/barimet/barimet-mqtt.service` — unit de systemd del servicio MQTT (copiar a `/etc/systemd/system/`)
 - `~/barimet/estaciones.py` — dicts ESTACIONES y CHALTEN con passkeys, nombres y alturas (no va al repo)
 - `~/barimet/estaciones.example.py` — ejemplo sin passkeys reales (va al repo)
 - `~/barimet/.env` — variables de entorno (no va al repo)
@@ -52,6 +54,7 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 ```bash
 sudo systemctl status cloudflared   # tunnel Cloudflare
 sudo systemctl status barimet       # FastAPI / uvicorn
+sudo systemctl status barimet-mqtt  # ingesta MQTT (mqtt_ingesta.py)
 sudo systemctl status postgresql    # base de datos
 sudo systemctl restart barimet      # reiniciar después de cambios en main.py
 ```
@@ -100,6 +103,12 @@ Todos los datos están en sistema métrico (conversión desde imperial en el mom
 - Intervalo: ~16 segundos
 - Variables: `PASSKEY`, `tempf`, `humidityin`, `baromrelin`, `baromabsin`, `tempf`, `humidity`, `winddir`, `windspeedmph`, `windgustmph`, `rainratein`, `hourlyrainin`, `dailyrainin`, `weeklyrainin`, `monthlyrainin`, `yearlyrainin`, `solarradiation`, `uv`, `wh65batt`, entre otras
 
+## Estación por MQTT
+
+Una estación (Ecowitt GW2000B con WS90) no manda por HTTP: publica en un broker MQTT (`MQTT_HOST`, `MQTT_TOPIC`, usuario y clave en `.env`) cada 10 s. El mensaje es el mismo form-urlencoded que el POST a `/data/report/`, así que `mqtt_ingesta.py` lo convierte con `medicion_ecowitt()` de `main.py` (la misma función que usa el POST). Usa la hora `dateutc` de la estación, para que los mensajes que llegan tarde queden con su hora. La lluvia viene como `*_piezo` (pluviómetro piezoeléctrico). Ver mensajes crudos: `mosquitto_sub -h HOST -u USER -P PASS -t TOPICO -v`.
+
+Si se cambia `medicion_ecowitt()` hay que reiniciar los dos servicios: `barimet` y `barimet-mqtt`.
+
 ## Conversiones imperial → métrico
 
 ```python
@@ -118,6 +127,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 | Belgrano | 880 msnm |
 | Fortín | 860 msnm |
 | Moreno | 780 msnm |
+| ckite (por MQTT) | 780 msnm |
 | Frey | 1770 msnm |
 
 ### Estaciones Chaltén (en `/chalten`)
