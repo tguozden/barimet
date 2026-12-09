@@ -25,7 +25,8 @@
     }
 
     /* estaciones: los checkboxes son también la leyenda de colores */
-    .estaciones { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; border: 0; }
+    .controles { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 16px; margin-bottom: 12px; }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
     .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
     .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
     .chk input { accent-color: var(--c); width: 15px; height: 15px; margin: 0; cursor: pointer; }
@@ -33,6 +34,13 @@
     .chk:has(input:not(:checked)) { color: var(--text-secondary); }
     .chk:has(input:not(:checked)) i { opacity: .35; }
     .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
+
+    /* selector de unidad: dos opciones pegadas */
+    .unidad { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
+    .unidad label { padding: 5px 12px; cursor: pointer; user-select: none; color: var(--text-secondary); }
+    .unidad input { position: absolute; opacity: 0; pointer-events: none; }
+    .unidad label:has(input:checked) { background: var(--text-primary); color: var(--surface-1); }
+    .unidad label:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: -2px; }
 
     .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
 
@@ -78,6 +86,8 @@
       .ahora { grid-template-columns: auto auto auto auto; gap: 4px 14px; }
       .ahora .est { display: none; }
       .ahora .v { font-size: 17px; }
+      .card { padding: 10px 8px 6px; }
+      .ahora .nom { min-width: 0; }
     }
   </style>
 </head>
@@ -85,11 +95,17 @@
 
   <div class="header">
     <h1>Viento</h1>
-    <p>Últimas 24 horas · viento medio y ráfaga máxima · se actualiza cada minuto</p>
+    <p>Últimas <span id="horas">24</span> horas · viento medio y ráfaga máxima · se actualiza cada minuto</p>
   </div>
 
   <div class="viz-root">
-    <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+    <div class="controles">
+      <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+      <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
+        <label><input type="radio" name="unidad" value="kmh">km/h</label>
+        <label><input type="radio" name="unidad" value="kt">nudos</label>
+      </div>
+    </div>
 
     <div class="card">
       <div class="ahora" id="ahora" aria-live="polite"></div>
@@ -107,7 +123,8 @@
   <script>
     const ZONA = 'America/Argentina/Buenos_Aires';
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
-    const HORAS = 24;
+    const HORAS = 24;                   // lo que se pide a la API
+    const horas = () => innerWidth < 600 ? 8 : HORAS;   // lo que se muestra: en celular, 8 h
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
@@ -121,6 +138,10 @@
     const fmtHoraSeg = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     const cardinal = g => g == null ? '–' : PUNTOS[Math.round(g / 22.5) % 16];
     const num = v => v == null ? '–' : v.toFixed(1);
+    // los datos vienen en km/h; en nudos se divide por 1.852
+    const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
+    let unidad = localStorage.getItem('unidad') in UNIDADES ? localStorage.getItem('unidad') : 'kmh';
+    const conv = v => v == null ? null : v * UNIDADES[unidad].f;
 
     let estaciones = [];                // [{nombre, clave, color}]
     let elegidas = new Set();           // claves tildadas
@@ -209,7 +230,7 @@
       if (!sel.length) return;
       // encabezado: km/h centrado sobre ráfaga y medio
       nodo('div', {}, cont); nodo('div', {}, cont);
-      nodo('div', { className: 'cab', textContent: 'km/h' }, cont);
+      nodo('div', { className: 'cab', textContent: UNIDADES[unidad].nombre }, cont);
       nodo('div', { className: 'est' }, cont);
       for (const e of sel) {
         const d = datos[e.clave], n = d.t.length, u = n - 1;
@@ -224,8 +245,8 @@
           f.setAttribute('aria-label', `dirección ${cardinal(g)}`);
           f.style.transform = `rotate(${g}deg)`;
         } else cd.textContent = '–';
-        nodo('div', { className: 'v', textContent: num(n ? d.racha[u] : null), title: 'ráfaga' }, cont);
-        nodo('div', { className: 'v', textContent: num(n ? d.medio[u] : null), title: 'medio' }, cont);
+        nodo('div', { className: 'v', textContent: num(n ? conv(d.racha[u]) : null), title: 'ráfaga' }, cont);
+        nodo('div', { className: 'v', textContent: num(n ? conv(d.medio[u]) : null), title: 'medio' }, cont);
         const edad = n ? Date.now() / 1000 - d.t[u] : Infinity;
         const est = nodo('div', { className: 'est' + (edad > 300 ? ' off' : '') }, cont);
         nodo('b', {}, est);
@@ -250,7 +271,8 @@
         }
       });
       for (let b = 0; b < nb; b++) {
-        if (cm[b]) s.medio[b] = sm[b] / cm[b];
+        if (cm[b]) s.medio[b] = conv(sm[b] / cm[b]);
+        if (s.racha[b] != null) s.racha[b] = conv(s.racha[b]);
         if (u[b] || v[b]) s.dir[b] = Math.round((Math.atan2(u[b], v[b]) * 180 / Math.PI + 360) % 360);
       }
       const difs = d.t.slice(1).map((t, i) => t - d.t[i]).sort((a, b) => a - b);
@@ -282,13 +304,14 @@
       const alto = ancho < 600 ? 400 : 510;
       svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
       svg.setAttribute('height', alto);
-      const m = { izq: 44, der: 12, arr: 12, abj: 8 };
+      const m = { izq: ancho < 600 ? 30 : 44, der: ancho < 600 ? 4 : 12, arr: 12, abj: 8 };
       const entre = 28;                 // espacio entre paneles, para las horas
       const W = ancho - m.izq - m.der;
       const H = Math.round((alto - m.arr - m.abj - entre) * 2 / 3), H2 = alto - m.arr - m.abj - entre - H;
       const yd0 = m.arr + H + entre;    // borde de arriba del panel de dirección
 
-      const t1 = Date.now() / 1000, t0 = t1 - HORAS * 3600;
+      const t1 = Date.now() / 1000, t0 = t1 - horas() * 3600;
+      $('horas').textContent = horas();
       const paso = Math.ceil((t1 - t0) / (W / 2));
       const nb = Math.ceil((t1 - t0) / paso);
       series = estaciones.filter(e => elegidas.has(e.clave) && datos[e.clave])
@@ -309,17 +332,19 @@
       ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
         const yy = yd0 + i / 4 * H2;
         el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: m.izq - 8, y: yy + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = c;
+        el('text', { x: m.izq - (ancho < 600 ? 5 : 8), y: yy + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = c;
       });
 
+      const etiqX = m.izq - (ancho < 600 ? 5 : 8);
       for (let v = 0; v <= ymax + 1e-9; v += pasoY) {
         el('line', { x1: m.izq, x2: m.izq + W, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: m.izq - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
+        el('text', { x: etiqX, y: y(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
       }
       for (const t of ticksTiempo(t0, t1, W)) {
         el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         el('line', { x1: x(t), x2: x(t), y1: yd0 - 4, y2: yd0, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: x(t), y: m.arr + H + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
+        const xt = Math.min(Math.max(x(t), 18), ancho - 18);   // media etiqueta HH:MM ≈ 17 px
+        el('text', { x: xt, y: m.arr + H + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
       }
 
       const vacio = texto => {
@@ -327,21 +352,8 @@
         svg.setAttribute('aria-label', texto);
       };
       if (!elegidas.size) return vacio('Elegí una o más estaciones');
-      if (!series.some(s => s.medio.some(v => v != null))) return vacio('Sin datos en las últimas 24 horas');
+      if (!series.some(s => s.medio.some(v => v != null))) return vacio(`Sin datos en las últimas ${horas()} horas`);
 
-      // corta la línea donde faltan datos (más de 3 intervalos típicos de la estación)
-      const camino = (valores, nativo) => {
-        const hueco = Math.max(3 * paso, 3 * nativo, 120);
-        let d = '', antes = null;
-        valores.forEach((v, b) => {
-          if (v == null) return;
-          const t = tb(b);
-          d += (antes == null || t - antes > hueco ? 'M' : 'L') + x(t).toFixed(1) + ',' + y(v).toFixed(1);
-          antes = t;
-        });
-        return d;
-      };
-      const linea = { fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
       const g = el('g', {}, svg);
       // área de ráfaga: entre el viento medio y la ráfaga máxima de cada intervalo, cortada donde faltan datos
       const area = (s) => {
@@ -359,9 +371,8 @@
         return tramos.map(bs => 'M' + bs.map(b => P(b, s.racha[b])).join('L') +
                                 'L' + bs.slice().reverse().map(b => P(b, s.medio[b])).join('L') + 'Z').join('');
       };
-      // primero todas las ráfagas, después los medios encima
-      for (const s of series) el('path', { d: area(s), fill: s.color, 'fill-opacity': 0.25, stroke: s.color, 'stroke-opacity': 0.25, 'stroke-width': 1, 'stroke-linejoin': 'round' }, g);
-      for (const s of series) el('path', { ...linea, d: camino(s.medio, s.nativo), stroke: s.color, 'stroke-width': 2 }, g);
+      // solo el área (sin línea de medio): el borde de abajo es el medio, el de arriba la ráfaga
+      for (const s of series) el('path', { d: area(s), fill: s.color, 'fill-opacity': 0.35, stroke: s.color, 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-linejoin': 'round' }, g);
 
       // dirección: un punto por intervalo (promedio vectorial)
       for (const s of series) {
@@ -379,9 +390,9 @@
       }));
       vista.capa = capa;
 
-      svg.setAttribute('aria-label', `Viento de las últimas 24 horas en ${series.map(s => {
+      svg.setAttribute('aria-label', `Viento de las últimas ${horas()} horas en ${series.map(s => {
         const mx = Math.max(...s.racha.filter(v => v != null));
-        return `${s.nombre} (ráfaga máxima ${num(mx)} km/h)`;
+        return `${s.nombre} (ráfaga máxima ${num(mx)} ${UNIDADES[unidad].nombre})`;
       }).join(', ')}. Usá las flechas para recorrer los valores.`);
       if (idx != null) marcar(Math.min(idx, nb - 1));
     }
@@ -431,7 +442,7 @@
 
       tip.style.display = 'block';
       const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
-      tip.style.left = Math.max(0, px + 14 + tw > caja ? px - 14 - tw : px + 14) + 'px';
+      tip.style.left = Math.max(0, Math.min(caja - tw, px + 14 + tw > caja ? px - 14 - tw : px + 14)) + 'px';
       tip.style.top = (m.arr + 4) + 'px';
     }
 
@@ -470,6 +481,17 @@
 
     let resizeTimer;
     window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(dibujar, 150); });
+
+    // ---------- unidad ----------
+    for (const inp of document.querySelectorAll('input[name=unidad]')) {
+      inp.checked = inp.value === unidad;
+      inp.addEventListener('change', () => {
+        unidad = inp.value;
+        localStorage.setItem('unidad', unidad);
+        mostrarAhora();
+        dibujar();
+      });
+    }
 
     // ---------- arranque ----------
     cargarEstaciones().then(() => cargar(true));
