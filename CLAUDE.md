@@ -111,7 +111,7 @@ Si se cambia `medicion_ecowitt()` hay que reiniciar los dos servicios: `barimet`
 
 ### Estaciones JSON en broker público (otto, bolson)
 
-El mismo servicio abre un segundo cliente MQTT (`EMQX_HOST`, `EMQX_PORT` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en esos tópicos. Un tópico por estación (`OTTO_TOPIC`, `BOLSON_TOPIC`); la tabla `ESTACIONES_JSON` de `mqtt_ingesta.py` dice qué `estacion_id` le corresponde y qué clave trae la batería. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con la hora de llegada, y se descartan los mensajes idénticos seguidos (llegan duplicados). Conversión en `medicion_json()`. Claves: `t` temp °F, `h` humedad (si falta, se calcula con `d`, punto de rocío °F), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV. Batería (`vin`): en otto `v` (batería solar), en bolson `ve` (batería de la estación; 0 = no medida); `vi` es la del repetidor y no se guarda. No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR). Lo que una estación no manda queda en NULL (bolson no tiene barómetro ni tasa de lluvia).
+El mismo servicio abre un segundo cliente MQTT (`EMQX_HOST`, `EMQX_PORT` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en esos tópicos. Un tópico por estación (`OTTO_TOPIC`, `BOLSON_TOPIC`); la tabla `ESTACIONES_JSON` de `mqtt_ingesta.py` dice qué `estacion_id` le corresponde y qué clave trae la batería. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con la hora de llegada, y se descartan los mensajes idénticos seguidos (llegan duplicados). Conversión en `medicion_json()`. Claves: `t` temp °F, `h` humedad (si falta, se calcula con `d`, punto de rocío °F), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV. Batería (`vin`): en otto `v` (batería solar), en bolson (Piltri) `ve` (batería de la estación; 0 = no medida); `vi` es la del repetidor y no se guarda. No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR). Lo que una estación no manda queda en NULL (bolson no tiene barómetro ni tasa de lluvia).
 
 ## Conversiones imperial → métrico
 
@@ -133,7 +133,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 | Moreno | 780 msnm |
 | ckite (por MQTT) | 780 msnm |
 | Otto (por MQTT, JSON) | 1400 msnm |
-| Bolsón (por MQTT, JSON) | ? |
+| Piltri (por MQTT, JSON; id y tópico `bolson`) | 1100 msnm |
 | Frey | 1770 msnm |
 
 ### Estaciones Chaltén (en `/chalten`)
