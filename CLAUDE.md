@@ -33,7 +33,7 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 ## Archivos importantes
 
 - `~/barimet/main.py` — API FastAPI (recibe datos, sirve endpoints)
-- `~/barimet/mqtt_ingesta.py` — servicio `barimet-mqtt`: se suscribe a un tópico MQTT y guarda en `mediciones` (ver "Estación por MQTT")
+- `~/barimet/mqtt_ingesta.py` — servicio `barimet-mqtt`: se suscribe a los tópicos MQTT de ckite y otto y guarda en `mediciones` (ver "Estación por MQTT")
 - `~/barimet/barimet-mqtt.service` — unit de systemd del servicio MQTT (copiar a `/etc/systemd/system/`)
 - `~/barimet/estaciones.py` — dicts ESTACIONES y CHALTEN con passkeys, nombres y alturas (no va al repo)
 - `~/barimet/estaciones.example.py` — ejemplo sin passkeys reales (va al repo)
@@ -109,6 +109,10 @@ Una estación (Ecowitt GW2000B con WS90) no manda por HTTP: publica en un broker
 
 Si se cambia `medicion_ecowitt()` hay que reiniciar los dos servicios: `barimet` y `barimet-mqtt`.
 
+### Estación otto (MQTT, JSON)
+
+El mismo servicio abre un segundo cliente MQTT (`OTTO_HOST`, `OTTO_PORT`, `OTTO_TOPIC` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en ese tópico. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con `estacion_id = 'otto'` y la hora de llegada, y se descartan los mensajes idénticos seguidos. Conversión en `medicion_otto()` de `mqtt_ingesta.py`. Claves: `t` temp °F, `d` punto de rocío °F (de ahí se calcula `humedad`), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV, `v` tensión de la batería solar (`vin`). No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR).
+
 ## Conversiones imperial → métrico
 
 ```python
@@ -128,6 +132,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 | Fortín | 860 msnm |
 | Moreno | 780 msnm |
 | ckite (por MQTT) | 780 msnm |
+| Otto (por MQTT, JSON) | 1400 msnm |
 | Frey | 1770 msnm |
 
 ### Estaciones Chaltén (en `/chalten`)

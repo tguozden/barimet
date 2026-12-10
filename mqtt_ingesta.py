@@ -1,18 +1,25 @@
-"""Servicio barimet-mqtt: se suscribe a un tópico MQTT y guarda cada mensaje en `mediciones`.
+"""Servicio barimet-mqtt: se suscribe a tópicos MQTT y guarda cada mensaje en `mediciones`.
 
-El mensaje trae el mismo form-urlencoded que las estaciones mandan por POST a /data/report/
-(PASSKEY, tempf, windspeedmph, ...), así que se convierte con medicion_ecowitt() de main.py.
-Configuración en .env: MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TOPIC.
+Dos fuentes, cada una con su cliente:
+- ckite (MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TOPIC en .env): el mensaje trae el mismo
+  form-urlencoded que las estaciones mandan por POST a /data/report/ (PASSKEY, tempf, ...),
+  así que se convierte con medicion_ecowitt() de main.py.
+- otto (OTTO_HOST, OTTO_PORT, OTTO_TOPIC en .env, broker público sin usuario): JSON con claves
+  cortas en imperial, ver medicion_otto(). Se guarda con estacion_id "otto" y hora de llegada.
 """
+import json
 import logging
+import math
 import os
+import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 import paho.mqtt.client as mqtt
 from sqlalchemy.orm import Session
 
-from main import engine, medicion_ecowitt  # main carga el .env
+from main import Medicion, engine, f_a_c, in_a_mm, inhg_a_hpa, medicion_ecowitt, mph_a_kmh, valor  # main carga el .env
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("barimet-mqtt")
@@ -20,6 +27,9 @@ log = logging.getLogger("barimet-mqtt")
 HOST = os.environ["MQTT_HOST"]
 PORT = int(os.getenv("MQTT_PORT", "1883"))
 TOPIC = os.environ["MQTT_TOPIC"]
+OTTO_HOST = os.getenv("OTTO_HOST")
+OTTO_PORT = int(os.getenv("OTTO_PORT", "1883"))
+OTTO_TOPIC = os.getenv("OTTO_TOPIC")
 
 
 def hora_estacion(datos):
@@ -33,38 +43,97 @@ def hora_estacion(datos):
     return t if ahora - timedelta(days=1) < t < ahora + timedelta(minutes=2) else None
 
 
-def al_conectar(client, userdata, flags, reason_code, properties):
-    if reason_code.is_failure:
-        log.error("no se pudo conectar a %s:%s: %s", HOST, PORT, reason_code)
-        return
-    log.info("conectado a %s:%s, suscripto a %s", HOST, PORT, TOPIC)
-    client.subscribe(TOPIC, qos=1)
+def humedad_de_rocio(t, td):
+    """humedad relativa (%) a partir de temperatura y punto de rocío en °C (Magnus)"""
+    if t is None or td is None:
+        return None
+    return min(100, round(100 * math.exp(17.625 * td / (243.04 + td) - 17.625 * t / (243.04 + t))))
 
 
-def al_desconectar(client, userdata, flags, reason_code, properties):
-    log.warning("desconectado (%s), reintentando", reason_code)
+def medicion_otto(datos):
+    """Estación otto: t temp °F, d punto de rocío °F, ih humedad dentro de la caja, w viento mph,
+    wg ráfaga mph, wd dirección, b presión absoluta inHg, r lluvia in/h, dr lluvia del día in,
+    s radiación W/m², U UV, v tensión de la batería solar. No se usan: i, n, rs (RSSI), sn (SNR)."""
+    t = valor(datos, "t", f_a_c)
+    return Medicion(
+        estacion_id      = "otto",
+        timestamp        = datetime.now(timezone.utc),
+        temp_c           = t,
+        humedad          = humedad_de_rocio(t, valor(datos, "d", f_a_c)),
+        humedad_interior = valor(datos, "ih", lambda x: int(float(x))),
+        viento_vel       = valor(datos, "w", mph_a_kmh),
+        viento_racha     = valor(datos, "wg", mph_a_kmh),
+        viento_dir       = valor(datos, "wd", lambda x: int(float(x))),
+        presion_abs      = valor(datos, "b", inhg_a_hpa),
+        lluvia_rate      = valor(datos, "r", in_a_mm),
+        lluvia_dia       = valor(datos, "dr", in_a_mm),
+        radiacion_solar  = valor(datos, "s"),
+        uv               = valor(datos, "U", lambda x: int(float(x))),
+        vin              = valor(datos, "v"),
+    )
 
 
-def al_recibir(client, userdata, msg):
-    try:
-        datos = {k: v[0] for k, v in parse_qs(msg.payload.decode()).items()}
-        if not datos.get("PASSKEY"):
-            log.warning("mensaje sin PASSKEY en %s: %.200s", msg.topic, msg.payload)
+def guardar(medicion):
+    with Session(engine) as session:
+        session.add(medicion)
+        session.commit()
+
+
+def ecowitt(payload):
+    datos = {k: v[0] for k, v in parse_qs(payload.decode()).items()}
+    if not datos.get("PASSKEY"):
+        raise ValueError("mensaje sin PASSKEY")
+    return medicion_ecowitt(datos, hora_estacion(datos))
+
+
+ultimo_otto = None
+
+def otto(payload):
+    """la estación a veces publica el mismo mensaje dos veces seguidas: se guarda una sola"""
+    global ultimo_otto
+    if payload == ultimo_otto:
+        return None
+    ultimo_otto = payload
+    return medicion_otto(json.loads(payload))
+
+
+def cliente(nombre, host, port, topic, convertir, client_id, clean_session, user=None, password=None):
+    def al_conectar(client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            log.error("%s: no se pudo conectar a %s:%s: %s", nombre, host, port, reason_code)
             return
-        with Session(engine) as session:
-            session.add(medicion_ecowitt(datos, hora_estacion(datos)))
-            session.commit()
-    except Exception:
-        log.exception("no se pudo guardar el mensaje de %s", msg.topic)
+        log.info("%s: conectado a %s:%s, suscripto a %s", nombre, host, port, topic)
+        client.subscribe(topic, qos=1)
+
+    def al_desconectar(client, userdata, flags, reason_code, properties):
+        log.warning("%s: desconectado (%s), reintentando", nombre, reason_code)
+
+    def al_recibir(client, userdata, msg):
+        try:
+            medicion = convertir(msg.payload)
+            if medicion is not None:
+                guardar(medicion)
+        except Exception:
+            log.exception("%s: no se pudo guardar el mensaje de %s: %.200s", nombre, msg.topic, msg.payload)
+
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=clean_session)
+    if user:
+        c.username_pw_set(user, password)
+    c.on_connect = al_conectar
+    c.on_disconnect = al_desconectar
+    c.on_message = al_recibir
+    c.reconnect_delay_set(min_delay=1, max_delay=60)
+    c.connect_async(host, port, keepalive=60)
+    c.loop_start()
+    return c
 
 
-# client_id fijo y clean_session=False: si el broker lo permite, guarda los mensajes
+# ckite: client_id fijo y clean_session=False: si el broker lo permite, guarda los mensajes
 # mientras estamos desconectados (reinicio, corte de red) y los entrega al volver
-client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="barimet-ingesta", clean_session=False)
-client.username_pw_set(os.getenv("MQTT_USER"), os.getenv("MQTT_PASS"))
-client.on_connect = al_conectar
-client.on_disconnect = al_desconectar
-client.on_message = al_recibir
-client.reconnect_delay_set(min_delay=1, max_delay=60)
-client.connect_async(HOST, PORT, keepalive=60)
-client.loop_forever(retry_first_connection=True)
+cliente("ckite", HOST, PORT, TOPIC, ecowitt, "barimet-ingesta", False,
+        os.getenv("MQTT_USER"), os.getenv("MQTT_PASS"))
+# otto: broker público, client_id al azar para no chocar con otro cliente que use el mismo
+if OTTO_HOST and OTTO_TOPIC:
+    cliente("otto", OTTO_HOST, OTTO_PORT, OTTO_TOPIC, otto, f"barimet-{uuid.uuid4().hex[:12]}", True)
+
+threading.Event().wait()  # los clientes corren en sus propios hilos
