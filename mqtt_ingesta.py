@@ -4,8 +4,9 @@ Dos fuentes, cada una con su cliente:
 - ckite (MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TOPIC en .env): el mensaje trae el mismo
   form-urlencoded que las estaciones mandan por POST a /data/report/ (PASSKEY, tempf, ...),
   así que se convierte con medicion_ecowitt() de main.py.
-- otto (OTTO_HOST, OTTO_PORT, OTTO_TOPIC en .env, broker público sin usuario): JSON con claves
-  cortas en imperial, ver medicion_otto(). Se guarda con estacion_id "otto" y hora de llegada.
+- emqx (EMQX_HOST, EMQX_PORT en .env, broker público sin usuario): estaciones que mandan JSON con
+  claves cortas en imperial, un tópico por estación (OTTO_TOPIC, BOLSON_TOPIC). Ver
+  medicion_json(). Se guardan con estacion_id = nombre de la estación y hora de llegada.
 """
 import json
 import logging
@@ -19,7 +20,7 @@ from urllib.parse import parse_qs
 import paho.mqtt.client as mqtt
 from sqlalchemy.orm import Session
 
-from main import Medicion, engine, f_a_c, in_a_mm, inhg_a_hpa, medicion_ecowitt, mph_a_kmh, valor  # main carga el .env
+from main import Medicion, engine, entero, f_a_c, in_a_mm, inhg_a_hpa, medicion_ecowitt, mph_a_kmh, valor  # main carga el .env
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("barimet-mqtt")
@@ -27,9 +28,16 @@ log = logging.getLogger("barimet-mqtt")
 HOST = os.environ["MQTT_HOST"]
 PORT = int(os.getenv("MQTT_PORT", "1883"))
 TOPIC = os.environ["MQTT_TOPIC"]
-OTTO_HOST = os.getenv("OTTO_HOST")
-OTTO_PORT = int(os.getenv("OTTO_PORT", "1883"))
-OTTO_TOPIC = os.getenv("OTTO_TOPIC")
+EMQX_HOST = os.getenv("EMQX_HOST")
+EMQX_PORT = int(os.getenv("EMQX_PORT", "1883"))
+
+# estaciones JSON del broker emqx: tópico -> (estacion_id, clave de la tensión de la batería)
+#   otto:   v es la batería solar; ih la humedad dentro de la caja; sin h (la humedad sale de d)
+#   bolson: ve es la batería de la estación, vi la del repetidor (no se guarda); v no es batería
+ESTACIONES_JSON = {t: e for t, e in [
+    (os.getenv("OTTO_TOPIC"), ("otto", "v")),
+    (os.getenv("BOLSON_TOPIC"), ("bolson", "ve")),
+] if t}
 
 
 def hora_estacion(datos):
@@ -50,26 +58,35 @@ def humedad_de_rocio(t, td):
     return min(100, round(100 * math.exp(17.625 * td / (243.04 + td) - 17.625 * t / (243.04 + t))))
 
 
-def medicion_otto(datos):
-    """Estación otto: t temp °F, d punto de rocío °F, ih humedad dentro de la caja, w viento mph,
-    wg ráfaga mph, wd dirección, b presión absoluta inHg, r lluvia in/h, dr lluvia del día in,
-    s radiación W/m², U UV, v tensión de la batería solar. No se usan: i, n, rs (RSSI), sn (SNR)."""
+def bateria(x):
+    """tensión de la batería; 0 es que la estación no la mide"""
+    return float(x) or None
+
+
+def medicion_json(estacion_id, clave_bateria, datos):
+    """Estaciones JSON: t temp °F, h humedad (si no viene, se calcula con d, punto de rocío °F),
+    ih humedad dentro de la caja, w viento mph, wg ráfaga mph, wd dirección, b presión absoluta
+    inHg, r lluvia in/h, dr lluvia del día in, s radiación W/m², U UV. No se usan: i, n,
+    rs (RSSI), sn (SNR), vi (batería del repetidor). Lo que la estación no manda queda en None."""
     t = valor(datos, "t", f_a_c)
+    humedad = valor(datos, "h", entero)
+    if humedad is None:
+        humedad = humedad_de_rocio(t, valor(datos, "d", f_a_c))
     return Medicion(
-        estacion_id      = "otto",
+        estacion_id      = estacion_id,
         timestamp        = datetime.now(timezone.utc),
         temp_c           = t,
-        humedad          = humedad_de_rocio(t, valor(datos, "d", f_a_c)),
-        humedad_interior = valor(datos, "ih", lambda x: int(float(x))),
+        humedad          = humedad,
+        humedad_interior = valor(datos, "ih", entero),
         viento_vel       = valor(datos, "w", mph_a_kmh),
         viento_racha     = valor(datos, "wg", mph_a_kmh),
-        viento_dir       = valor(datos, "wd", lambda x: int(float(x))),
+        viento_dir       = valor(datos, "wd", entero),
         presion_abs      = valor(datos, "b", inhg_a_hpa),
         lluvia_rate      = valor(datos, "r", in_a_mm),
         lluvia_dia       = valor(datos, "dr", in_a_mm),
         radiacion_solar  = valor(datos, "s"),
-        uv               = valor(datos, "U", lambda x: int(float(x))),
-        vin              = valor(datos, "v"),
+        uv               = valor(datos, "U", entero),
+        vin              = valor(datos, clave_bateria, bateria),
     )
 
 
@@ -79,38 +96,38 @@ def guardar(medicion):
         session.commit()
 
 
-def ecowitt(payload):
+def ecowitt(topic, payload):
     datos = {k: v[0] for k, v in parse_qs(payload.decode()).items()}
     if not datos.get("PASSKEY"):
         raise ValueError("mensaje sin PASSKEY")
     return medicion_ecowitt(datos, hora_estacion(datos))
 
 
-ultimo_otto = None
+ultimo_json = {}
 
-def otto(payload):
-    """la estación a veces publica el mismo mensaje dos veces seguidas: se guarda una sola"""
-    global ultimo_otto
-    if payload == ultimo_otto:
+def estacion_json(topic, payload):
+    """las estaciones publican cada mensaje dos veces seguidas: se guarda una sola"""
+    if ultimo_json.get(topic) == payload:
         return None
-    ultimo_otto = payload
-    return medicion_otto(json.loads(payload))
+    ultimo_json[topic] = payload
+    estacion_id, clave_bateria = ESTACIONES_JSON[topic]
+    return medicion_json(estacion_id, clave_bateria, json.loads(payload))
 
 
-def cliente(nombre, host, port, topic, convertir, client_id, clean_session, user=None, password=None):
+def cliente(nombre, host, port, topics, convertir, client_id, clean_session, user=None, password=None):
     def al_conectar(client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
             log.error("%s: no se pudo conectar a %s:%s: %s", nombre, host, port, reason_code)
             return
-        log.info("%s: conectado a %s:%s, suscripto a %s", nombre, host, port, topic)
-        client.subscribe(topic, qos=1)
+        log.info("%s: conectado a %s:%s, suscripto a %s", nombre, host, port, ", ".join(topics))
+        client.subscribe([(t, 1) for t in topics])
 
     def al_desconectar(client, userdata, flags, reason_code, properties):
         log.warning("%s: desconectado (%s), reintentando", nombre, reason_code)
 
     def al_recibir(client, userdata, msg):
         try:
-            medicion = convertir(msg.payload)
+            medicion = convertir(msg.topic, msg.payload)
             if medicion is not None:
                 guardar(medicion)
         except Exception:
@@ -130,10 +147,11 @@ def cliente(nombre, host, port, topic, convertir, client_id, clean_session, user
 
 # ckite: client_id fijo y clean_session=False: si el broker lo permite, guarda los mensajes
 # mientras estamos desconectados (reinicio, corte de red) y los entrega al volver
-cliente("ckite", HOST, PORT, TOPIC, ecowitt, "barimet-ingesta", False,
+cliente("ckite", HOST, PORT, [TOPIC], ecowitt, "barimet-ingesta", False,
         os.getenv("MQTT_USER"), os.getenv("MQTT_PASS"))
-# otto: broker público, client_id al azar para no chocar con otro cliente que use el mismo
-if OTTO_HOST and OTTO_TOPIC:
-    cliente("otto", OTTO_HOST, OTTO_PORT, OTTO_TOPIC, otto, f"barimet-{uuid.uuid4().hex[:12]}", True)
+# emqx: broker público, client_id al azar para no chocar con otro cliente que use el mismo
+if EMQX_HOST and ESTACIONES_JSON:
+    cliente("emqx", EMQX_HOST, EMQX_PORT, list(ESTACIONES_JSON), estacion_json,
+            f"barimet-{uuid.uuid4().hex[:12]}", True)
 
 threading.Event().wait()  # los clientes corren en sus propios hilos

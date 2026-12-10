@@ -45,8 +45,8 @@
     .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
 
     /* último dato de cada estación tildada */
-    .ahora { display: grid; grid-template-columns: auto auto auto auto 1fr; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
-    .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; }
+    .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
+    .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; justify-self: end; }
     .ahora .nom i { width: 14px; height: 3px; border-radius: 2px; }
     .ahora .cab { font-size: 12px; color: var(--text-secondary); text-align: center; grid-column: span 2; }
     /* todos los valores tienen un decimal: alineados a la derecha quedan alineados por el punto */
@@ -83,7 +83,7 @@
       .footer { grid-template-columns: 1fr; }
       .footer > a { grid-column: 1; justify-self: center; }
       body { padding: 1rem; }
-      .ahora { grid-template-columns: auto auto auto auto; gap: 4px 14px; }
+      .ahora { grid-template-columns: 1fr auto auto auto; gap: 4px 14px; }
       .ahora .est { display: none; }
       .ahora .v { font-size: 17px; }
       .card { padding: 10px 8px 6px; }

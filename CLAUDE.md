@@ -33,7 +33,7 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 ## Archivos importantes
 
 - `~/barimet/main.py` — API FastAPI (recibe datos, sirve endpoints)
-- `~/barimet/mqtt_ingesta.py` — servicio `barimet-mqtt`: se suscribe a los tópicos MQTT de ckite y otto y guarda en `mediciones` (ver "Estación por MQTT")
+- `~/barimet/mqtt_ingesta.py` — servicio `barimet-mqtt`: se suscribe a los tópicos MQTT de ckite, otto y bolson y guarda en `mediciones` (ver "Estación por MQTT")
 - `~/barimet/barimet-mqtt.service` — unit de systemd del servicio MQTT (copiar a `/etc/systemd/system/`)
 - `~/barimet/estaciones.py` — dicts ESTACIONES y CHALTEN con passkeys, nombres y alturas (no va al repo)
 - `~/barimet/estaciones.example.py` — ejemplo sin passkeys reales (va al repo)
@@ -109,9 +109,9 @@ Una estación (Ecowitt GW2000B con WS90) no manda por HTTP: publica en un broker
 
 Si se cambia `medicion_ecowitt()` hay que reiniciar los dos servicios: `barimet` y `barimet-mqtt`.
 
-### Estación otto (MQTT, JSON)
+### Estaciones JSON en broker público (otto, bolson)
 
-El mismo servicio abre un segundo cliente MQTT (`OTTO_HOST`, `OTTO_PORT`, `OTTO_TOPIC` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en ese tópico. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con `estacion_id = 'otto'` y la hora de llegada, y se descartan los mensajes idénticos seguidos. Conversión en `medicion_otto()` de `mqtt_ingesta.py`. Claves: `t` temp °F, `d` punto de rocío °F (de ahí se calcula `humedad`), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV, `v` tensión de la batería solar (`vin`). No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR).
+El mismo servicio abre un segundo cliente MQTT (`EMQX_HOST`, `EMQX_PORT` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en esos tópicos. Un tópico por estación (`OTTO_TOPIC`, `BOLSON_TOPIC`); la tabla `ESTACIONES_JSON` de `mqtt_ingesta.py` dice qué `estacion_id` le corresponde y qué clave trae la batería. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con la hora de llegada, y se descartan los mensajes idénticos seguidos (llegan duplicados). Conversión en `medicion_json()`. Claves: `t` temp °F, `h` humedad (si falta, se calcula con `d`, punto de rocío °F), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV. Batería (`vin`): en otto `v` (batería solar), en bolson `ve` (batería de la estación; 0 = no medida); `vi` es la del repetidor y no se guarda. No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR). Lo que una estación no manda queda en NULL (bolson no tiene barómetro ni tasa de lluvia).
 
 ## Conversiones imperial → métrico
 
@@ -133,6 +133,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 | Moreno | 780 msnm |
 | ckite (por MQTT) | 780 msnm |
 | Otto (por MQTT, JSON) | 1400 msnm |
+| Bolsón (por MQTT, JSON) | ? |
 | Frey | 1770 msnm |
 
 ### Estaciones Chaltén (en `/chalten`)
@@ -150,11 +151,11 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 ## Página web
 
 - `/` muestra el viento como un área translúcida entre el medio (promedio) y la ráfaga máxima, sin línea de medio, de las últimas 24 h (8 h en pantallas de menos de 600 px; la API se pide igual con 24 h). Selector km/h – nudos (guardado en localStorage). Checkboxes por estación (Moreno tildada por defecto); varias se superponen, cada una con un color fijo. Selección en la URL: `/?estaciones=moreno,frey`. El gráfico se dibuja en el navegador en SVG, sin librerías, con datos de `/api/viento/`; agrupa en intervalos de ~2 px (unos 3 min, tanto en escritorio con 24 h como en celular con 8 h). Se actualiza cada minuto.
-  - Arriba del gráfico, una fila por estación: flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba) y "último HH:MM:SS". Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
+  - Arriba del gráfico, una fila por estación, todo alineado a la derecha (el espacio libre queda a la izquierda): nombre, flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba) y "último HH:MM:SS". Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
   - El área de ráfaga va del medio a la máxima del intervalo, no de la mínima a la máxima: la ráfaga ya viene calculada por la estación cada ~16 s, y su mínimo dentro de un intervalo depende del largo del intervalo y puede quedar por debajo del medio.
   - Debajo, un segundo panel con la dirección (promedio vectorial de cada intervalo) en puntitos, compartiendo el eje x; los grados crecen hacia arriba, corrido para que el corte quede en el sur: de abajo a arriba S, O, N, E, S. Las horas van entre los dos paneles.
   - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/chalten`, `/vientos/`) tienen el script de GoatCounter.
-- `/ahora/` muestra una card por estación con último dato
+- `/ahora/` muestra una card por estación con último dato (presión relativa y absoluta; si la estación no manda la relativa, como otto, solo la absoluta)
 - Actualiza automáticamente cada 10 segundos via fetch a `/api/estaciones`
 - `/chalten` muestra estaciones de Chaltén con fetch a `/api/chalten`
 - `/vientos/` muestra cinco rosas de vientos (Varadero, Lynch, Frey, Belgrano y Fortín) en una grilla de 3 columnas
