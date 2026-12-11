@@ -64,13 +64,14 @@
     .vacio { font-size: 14px; fill: var(--text-secondary); }
 
     .tooltip { position: absolute; top: 0; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 8px 10px; font-size: 13px; display: none; }
-    .tooltip .h { color: var(--text-secondary); margin-bottom: 4px; }
+    .tooltip .h { color: var(--text-secondary); margin-bottom: 4px; text-align: center; }
     .tooltip table { border-collapse: collapse; }
     .tooltip td { padding: 1px 0 1px 10px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .tooltip td:first-child { padding-left: 0; text-align: left; color: var(--text-secondary); }
     .tooltip td:first-child i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
     .tooltip td b { font-weight: 600; }
-    .tooltip th { font-weight: 400; font-size: 11px; color: var(--text-secondary); text-align: right; padding-left: 10px; }
+    .tooltip .flecha { font-size: 16px; }
+    .tooltip td:nth-child(2) { text-align: center; }
 
     .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
     .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
@@ -304,7 +305,7 @@
       const alto = ancho < 600 ? 400 : 510;
       svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
       svg.setAttribute('height', alto);
-      const m = { izq: ancho < 600 ? 30 : 44, der: ancho < 600 ? 4 : 12, arr: 12, abj: 8 };
+      const m = { izq: ancho < 600 ? 4 : 12, der: ancho < 600 ? 30 : 44, arr: 12, abj: 8 };
       const entre = 28;                 // espacio entre paneles, para las horas
       const W = ancho - m.izq - m.der;
       const H = Math.round((alto - m.arr - m.abj - entre) * 2 / 3), H2 = alto - m.arr - m.abj - entre - H;
@@ -328,17 +329,17 @@
       const tb = b => t0 + (b + 0.5) * paso;
       vista = { x, y, yd, t0, t1, m, W, H, paso, nb, tb };
 
+      const etiqX = m.izq + W + (ancho < 600 ? 5 : 8);   // etiquetas del eje y a la derecha
       // etiquetas de arriba a abajo: S, E, N (medio), O, S
       ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
         const yy = yd0 + i / 4 * H2;
         el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: m.izq - (ancho < 600 ? 5 : 8), y: yy + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = c;
+        el('text', { x: etiqX, y: yy + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = c;
       });
 
-      const etiqX = m.izq - (ancho < 600 ? 5 : 8);
       for (let v = 0; v <= ymax + 1e-9; v += pasoY) {
         el('line', { x1: m.izq, x2: m.izq + W, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: etiqX, y: y(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
+        el('text', { x: etiqX, y: y(v) + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = String(v);
       }
       for (const t of ticksTiempo(t0, t1, W)) {
         el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
@@ -419,8 +420,6 @@
       const ini = vista.t0 + b * paso;
       nodo('div', { className: 'h', textContent: `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + paso) * 1000)}` }, tip);
       const tabla = nodo('table', {}, tip);
-      const cab = nodo('tr', {}, tabla);
-      for (const t of ['', 'medio', 'ráfaga', 'dir.']) nodo('th', { textContent: t }, cab);
 
       series.forEach((s, i) => {
         const j = valorCerca(s, b);
@@ -434,10 +433,12 @@
         const td0 = nodo('td', {}, tr);
         nodo('i', {}, td0).style.background = s.color;
         td0.appendChild(document.createTextNode(s.nombre));
-        nodo('b', { textContent: j == null ? '–' : num(s.medio[j]) }, nodo('td', {}, tr));
-        nodo('b', { textContent: j == null ? '–' : num(s.racha[j]) }, nodo('td', {}, tr));
         const d = j == null ? null : s.dir[j];
-        nodo('td', { textContent: d == null ? '–' : `${d}°` }, tr);
+        const tdd = nodo('td', {}, tr);
+        if (d != null) nodo('span', { className: 'flecha', textContent: '↓' }, tdd).style.transform = `rotate(${d}deg)`;
+        else tdd.textContent = '–';
+        nodo('b', { textContent: j == null ? '–' : num(s.racha[j]) }, nodo('td', {}, tr));
+        nodo('b', { textContent: j == null ? '–' : num(s.medio[j]) }, nodo('td', {}, tr));
       });
 
       tip.style.display = 'block';

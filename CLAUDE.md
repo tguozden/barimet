@@ -16,6 +16,7 @@ barimet.com.ar (Cloudflare)
 Nginx (puerto 80)
          ├── /                  → /var/www/barimet/index.html (viento 24 h)
          ├── /ahora/            → /var/www/barimet/ahora/index.html (último dato de cada estación)
+         ├── /temp/             → /var/www/barimet/temp/index.html (temperatura y punto de rocío 24 h)
          ├── /chalten           → /var/www/barimet/chalten.html
          ├── /vientos/          → /var/www/barimet/vientos/index.html
          ├── /vientos2/         → /var/www/barimet/vientos2/index.html (redirige a /)
@@ -80,6 +81,7 @@ DATABASE_URL=postgresql://tomi:PASSWORD@localhost/barimet
 | `/api/estaciones` | GET | Último dato de cada estación (excluye CHALTEN) |
 | `/api/chalten` | GET | Último dato de cada estación de Chaltén |
 | `/api/viento/{estacion}?horas=24` | GET | Serie de viento (columnas `t`, `medio`, `racha`, `dir`); `estacion` es el nombre sin tildes o el PASSKEY; máximo 48 h |
+| `/api/temp/{estacion}?horas=24` | GET | Serie de temperatura (columnas `t`, `temp`, `rocio`; rocío calculado con la humedad); igual que `/api/viento/` |
 | `/` | GET | Estado del servidor |
 
 ## Base de datos
@@ -155,6 +157,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
   - El área de ráfaga va del medio a la máxima del intervalo, no de la mínima a la máxima: la ráfaga ya viene calculada por la estación cada ~16 s, y su mínimo dentro de un intervalo depende del largo del intervalo y puede quedar por debajo del medio.
   - Debajo, un segundo panel con la dirección (promedio vectorial de cada intervalo) en puntitos, compartiendo el eje x; los grados crecen hacia arriba, corrido para que el corte quede en el sur: de abajo a arriba S, O, N, E, S. Las horas van entre los dos paneles.
   - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/chalten`, `/vientos/`) tienen el script de GoatCounter.
+- `/temp/` igual que `/` (estaciones, URL `?estaciones=`, 8 h en celular, ejes y a la derecha, actualiza cada minuto) pero con dos paneles de líneas, mismo tamaño y escala propia: temperatura arriba y punto de rocío abajo, promedio por intervalo. Datos de `/api/temp/`. Fuente: `~/barimet/temp/index.html`.
 - `/ahora/` muestra una card por estación con último dato (presión relativa y absoluta; si la estación no manda la relativa, como otto, solo la absoluta)
 - Actualiza automáticamente cada 10 segundos via fetch a `/api/estaciones`
 - `/chalten` muestra estaciones de Chaltén con fetch a `/api/chalten`

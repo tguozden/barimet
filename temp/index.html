@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Temperatura — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+    .header p { font-size: 14px; color: #888780; margin-top: 4px; }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --grid: #ecebe6;
+      --axis: #c9c7bf;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      max-width: 1050px; margin: 0 auto;
+    }
+
+    /* estaciones: los checkboxes son también la leyenda de colores */
+    .controles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-bottom: 12px; }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
+    .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
+    .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
+    .chk input { accent-color: var(--c); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+    .chk i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+    .chk:has(input:not(:checked)) { color: var(--text-secondary); }
+    .chk:has(input:not(:checked)) i { opacity: .35; }
+    .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+
+    /* último dato de cada estación tildada */
+    .ahora { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
+    .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; justify-self: end; }
+    .ahora .nom i { width: 14px; height: 3px; border-radius: 2px; }
+    .ahora .cab { font-size: 12px; color: var(--text-secondary); justify-self: end; }
+    /* todos los valores tienen un decimal: alineados a la derecha quedan alineados por el punto */
+    .ahora .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; justify-self: end; }
+    .ahora .est { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; justify-self: end; }
+    .ahora .est b { width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
+    .ahora .est.off b { background: #d63c3c; }
+
+    #grafico { position: relative; transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg#svg { display: block; width: 100%; outline: none; touch-action: pan-y; }
+    #grafico svg#svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .titulo { font-size: 12px; fill: var(--text-secondary); }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+
+    .tooltip { position: absolute; top: 0; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 8px 10px; font-size: 13px; display: none; }
+    .tooltip .h { color: var(--text-secondary); margin-bottom: 4px; text-align: center; }
+    .tooltip table { border-collapse: collapse; }
+    .tooltip td { padding: 1px 0 1px 10px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tooltip td:first-child { padding-left: 0; text-align: left; color: var(--text-secondary); }
+    .tooltip td:first-child i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    .tooltip td b { font-weight: 600; }
+
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) {
+      body { padding: 1rem; }
+      .ahora { grid-template-columns: 1fr auto auto; gap: 4px 14px; }
+      .ahora .est { display: none; }
+      .ahora .v { font-size: 17px; }
+      .card { padding: 10px 8px 6px; }
+      .ahora .nom { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>Temperatura</h1>
+    <p>Últimas <span id="horas">24</span> horas · temperatura y punto de rocío en °C · se actualiza cada minuto</p>
+  </div>
+
+  <div class="viz-root">
+    <div class="controles">
+      <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+    </div>
+
+    <div class="card">
+      <div class="ahora" id="ahora" aria-live="polite"></div>
+
+      <div id="grafico">
+        <svg id="svg" tabindex="0" role="img" aria-label="Gráfico de temperatura y punto de rocío"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </div>
+
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank" style="color:#b4b2a9;text-decoration:none">visitas</a></div>
+
+  <script>
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    const HORAS = 24;                   // lo que se pide a la API
+    const horas = () => innerWidth < 600 ? 8 : HORAS;   // lo que se muestra: en celular, 8 h
+    const REFRESCO_MS = 60000;
+    const NS = 'http://www.w3.org/2000/svg';
+    // misma paleta y orden que la página de viento: cada estación tiene el mismo color en las dos
+    const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+    const PRIMERA = 'moreno';           // va primera (azul) y es la tildada por defecto
+    const PANELES = [{ k: 'temp', nombre: 'temperatura' }, { k: 'rocio', nombre: 'punto de rocío' }];
+
+    const $ = id => document.getElementById(id);
+    const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
+    const fmtHoraSeg = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    const num = v => v == null ? '–' : v.toFixed(1);
+
+    let estaciones = [];                // [{nombre, clave, color}]
+    let elegidas = new Set();           // claves tildadas
+    const datos = {};                   // clave -> respuesta de /api/temp
+    let series = [], vista = null, idx = null;
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    function nodo(tag, props, padre) {
+      const e = document.createElement(tag);
+      Object.assign(e, props);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+
+    // ---------- estaciones y selección ----------
+    function leerURL() {
+      const lista = new URLSearchParams(location.search).get('estaciones');
+      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [PRIMERA];
+    }
+    function escribirURL() {
+      const claves = estaciones.filter(e => elegidas.has(e.clave)).map(e => e.clave);
+      const q = claves.length === 1 && claves[0] === PRIMERA ? location.pathname : `?estaciones=${claves.join(',')}`;
+      history.replaceState(null, '', q);
+    }
+
+    async function cargarEstaciones() {
+      let nombres = [];
+      try {
+        const r = await fetch('/api/estaciones');
+        nombres = (await r.json()).filter(e => e.altura != null).map(e => e.nombre);
+      } catch (e) { nombres = ['Moreno']; }
+      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      estaciones = nombres.map((nombre, i) => ({ nombre, clave: normalizar(nombre), color: COLORES[i % COLORES.length] }));
+
+      const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
+      elegidas = new Set(pedidas.length ? pedidas : [PRIMERA]);
+
+      const fs = $('estaciones');
+      for (const e of estaciones) {
+        const lab = nodo('label', { className: 'chk' }, fs);
+        lab.style.setProperty('--c', e.color);
+        const inp = nodo('input', { type: 'checkbox', checked: elegidas.has(e.clave) }, lab);
+        nodo('i', {}, lab);
+        lab.appendChild(document.createTextNode(e.nombre));
+        inp.addEventListener('change', () => {
+          if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          escribirURL();
+          cargar(false);
+        });
+      }
+      escribirURL();
+    }
+
+    // ---------- datos ----------
+    async function traer(e) {
+      const r = await fetch(`/api/temp/${encodeURIComponent(e.clave)}?horas=${HORAS}`);
+      if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
+      datos[e.clave] = await r.json();
+      datos[e.clave].cargado = Date.now();
+    }
+
+    // todas = true: refresca todas las tildadas; false: solo trae las que faltan
+    async function cargar(todas) {
+      const sel = estaciones.filter(e => elegidas.has(e.clave));
+      const faltan = sel.filter(e => todas || !datos[e.clave] || Date.now() - datos[e.clave].cargado > REFRESCO_MS);
+      if (faltan.length) $('grafico').classList.add('cargando');
+      const res = await Promise.allSettled(faltan.map(traer));
+      const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
+      $('error').hidden = !fallas.length;
+      $('error').textContent = fallas.length ? `No se pudieron cargar los datos (${fallas.join(', ')})` : '';
+      $('grafico').classList.remove('cargando');
+      mostrarAhora();
+      dibujar();
+    }
+
+    // último valor no nulo de una columna
+    function ultimo(d, k) {
+      for (let i = d.t.length - 1; i >= 0; i--) if (d[k][i] != null) return d[k][i];
+      return null;
+    }
+
+    function mostrarAhora() {
+      const cont = $('ahora');
+      cont.replaceChildren();
+      const sel = estaciones.filter(e => elegidas.has(e.clave) && datos[e.clave]);
+      if (!sel.length) return;
+      nodo('div', {}, cont);
+      nodo('div', { className: 'cab', textContent: 'temp.' }, cont);
+      nodo('div', { className: 'cab', textContent: 'rocío' }, cont);
+      nodo('div', { className: 'est' }, cont);
+      for (const e of sel) {
+        const d = datos[e.clave], n = d.t.length, u = n - 1;
+        const nom = nodo('div', { className: 'nom' }, cont);
+        nodo('i', {}, nom).style.background = e.color;
+        nom.appendChild(document.createTextNode(e.nombre));
+        nodo('div', { className: 'v', textContent: num(ultimo(d, 'temp')), title: 'temperatura °C' }, cont);
+        nodo('div', { className: 'v', textContent: num(ultimo(d, 'rocio')), title: 'punto de rocío °C' }, cont);
+        const edad = n ? Date.now() / 1000 - d.t[u] : Infinity;
+        const est = nodo('div', { className: 'est' + (edad > 300 ? ' off' : '') }, cont);
+        nodo('b', {}, est);
+        est.appendChild(document.createTextNode(n ? `último ${fmtHoraSeg.format(d.t[u] * 1000)}` : 'sin datos'));
+      }
+    }
+
+    // ---------- agrupado ----------
+    // Intervalos de ~2 px comunes a todas las estaciones; en cada uno, el promedio.
+    function agrupar(d, t0, paso, nb) {
+      const s = {};
+      for (const { k } of PANELES) {
+        const suma = new Float64Array(nb), cant = new Uint32Array(nb);
+        d.t.forEach((t, i) => {
+          const b = Math.floor((t - t0) / paso);
+          if (b >= 0 && b < nb && d[k][i] != null) { suma[b] += d[k][i]; cant[b]++; }
+        });
+        s[k] = Array.from(suma, (v, b) => cant[b] ? v / cant[b] : null);
+      }
+      const difs = d.t.slice(1).map((t, i) => t - d.t[i]).sort((a, b) => a - b);
+      s.nativo = difs[Math.floor(difs.length / 2)] || 60;
+      return s;
+    }
+
+    // ---------- escalas y ticks ----------
+    function pasoLindo(rango, n) {
+      const bruto = rango / n, mag = 10 ** Math.floor(Math.log10(bruto));
+      for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= bruto) return m * mag;
+    }
+    // escala con ticks redondos que cubre los valores (al menos 5 °C de rango)
+    function escala(vals, n) {
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      if (!vals.length) { lo = 0; hi = 10; }
+      if (hi - lo < 5) { const c = (hi + lo) / 2; lo = c - 2.5; hi = c + 2.5; }
+      const paso = pasoLindo(hi - lo, n);
+      return { lo: Math.floor(lo / paso) * paso, hi: Math.ceil(hi / paso) * paso, paso };
+    }
+    function ticksTiempo(t0, t1, ancho) {
+      const pasos = [900, 1800, 3600, 7200, 10800, 21600];
+      const maxTicks = Math.max(3, Math.floor(ancho / 70));
+      const paso = pasos.find(p => (t1 - t0) / p <= maxTicks) || 21600;
+      const ticks = [];
+      for (let t = Math.ceil((t0 + OFFSET) / paso) * paso - OFFSET; t <= t1; t += paso) ticks.push(t);
+      return ticks;
+    }
+
+    // ---------- gráfico ----------
+    function dibujar() {
+      const svg = $('svg');
+      svg.replaceChildren();
+      $('tooltip').style.display = 'none';
+      const ancho = svg.clientWidth || 800;
+      // dos paneles iguales que comparten el eje x: temperatura arriba, punto de rocío abajo
+      const alto = ancho < 600 ? 440 : 560;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      const m = { izq: ancho < 600 ? 4 : 12, der: ancho < 600 ? 30 : 44, arr: 18, abj: 8 };
+      const entre = 44;                 // espacio entre paneles: horas y título del de abajo
+      const W = ancho - m.izq - m.der;
+      const H = Math.round((alto - m.arr - m.abj - entre) / 2);
+      const arriba = [m.arr, m.arr + H + entre];   // borde de arriba de cada panel
+
+      const t1 = Date.now() / 1000, t0 = t1 - horas() * 3600;
+      $('horas').textContent = horas();
+      const paso = Math.ceil((t1 - t0) / (W / 2));
+      const nb = Math.ceil((t1 - t0) / paso);
+      series = estaciones.filter(e => elegidas.has(e.clave) && datos[e.clave])
+                         .map(e => ({ ...e, ...agrupar(datos[e.clave], t0, paso, nb) }));
+
+      const x = t => m.izq + (t - t0) / (t1 - t0) * W;
+      const tb = b => t0 + (b + 0.5) * paso;
+      const ys = PANELES.map(({ k }, p) => {
+        const e = escala(series.flatMap(s => s[k]).filter(v => v != null), ancho < 600 ? 4 : 5);
+        const f = v => arriba[p] + H - (v - e.lo) / (e.hi - e.lo) * H;
+        f.e = e;
+        return f;
+      });
+      vista = { x, ys, t0, t1, m, W, H, paso, nb, tb, arriba };
+
+      const etiqX = m.izq + W + (ancho < 600 ? 5 : 8);   // etiquetas del eje y a la derecha
+      PANELES.forEach(({ nombre }, p) => {
+        const y = ys[p], e = y.e;
+        for (let v = e.lo; v <= e.hi + 1e-9; v += e.paso) {
+          const yy = Math.round(y(v)) + 0.5;
+          el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: Math.abs(v) < 1e-9 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          el('text', { x: etiqX, y: y(v) + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = String(+v.toFixed(1));
+        }
+        el('text', { x: m.izq, y: arriba[p] - 6, class: 'titulo' }, svg).textContent = nombre;
+      });
+      for (const t of ticksTiempo(t0, t1, W)) {
+        el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+        el('line', { x1: x(t), x2: x(t), y1: arriba[1] + H, y2: arriba[1] + H - 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+        const xt = Math.min(Math.max(x(t), 18), ancho - 18);   // media etiqueta HH:MM ≈ 17 px
+        el('text', { x: xt, y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
+      }
+
+      const vacio = texto => {
+        el('text', { x: m.izq + W / 2, y: m.arr + H / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = texto;
+        svg.setAttribute('aria-label', texto);
+      };
+      if (!elegidas.size) return vacio('Elegí una o más estaciones');
+      if (!series.some(s => s.temp.some(v => v != null))) return vacio(`Sin datos en las últimas ${horas()} horas`);
+
+      // una línea por estación y panel, cortada donde faltan datos
+      const linea = (s, k, y) => {
+        const hueco = Math.max(3 * paso, 3 * s.nativo, 120);
+        let d = '', antes = null;
+        s[k].forEach((v, b) => {
+          if (v == null) return;
+          const t = tb(b);
+          d += (antes == null || t - antes > hueco ? 'M' : 'L') + x(t).toFixed(1) + ',' + y(v).toFixed(1);
+          antes = t;
+        });
+        return d;
+      };
+      const g = el('g', {}, svg);
+      PANELES.forEach(({ k }, p) => {
+        for (const s of series) el('path', { d: linea(s, k, ys[p]), fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+      });
+
+      // capa de hover: línea vertical + un punto por estación y panel
+      const capa = el('g', { visibility: 'hidden' }, svg);
+      vista.cruz = el('line', { y1: m.arr, y2: arriba[1] + H, stroke: 'var(--text-secondary)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, capa);
+      vista.puntos = series.map(s => PANELES.map(() => el('circle', { r: 4, fill: s.color, stroke: 'var(--surface-1)', 'stroke-width': 2 }, capa)));
+      vista.capa = capa;
+
+      svg.setAttribute('aria-label', `Temperatura de las últimas ${horas()} horas en ${series.map(s => {
+        const v = s.temp.filter(v => v != null);
+        return `${s.nombre} (mínima ${num(Math.min(...v))}, máxima ${num(Math.max(...v))} °C)`;
+      }).join(', ')}. Usá las flechas para recorrer los valores.`);
+      if (idx != null) marcar(Math.min(idx, nb - 1));
+    }
+
+    // intervalo b, o el más cercano con dato si la estación manda más espaciado que el intervalo
+    function valorCerca(s, k, b) {
+      const r = Math.ceil(s.nativo / vista.paso);
+      for (let d = 0; d <= r; d++)
+        for (const j of d ? [b - d, b + d] : [b])
+          if (j >= 0 && j < vista.nb && s[k][j] != null) return j;
+      return null;
+    }
+
+    function marcar(b) {
+      if (!vista || !vista.capa) return;
+      idx = b;
+      const { x, ys, m, tb, paso } = vista;
+      const px = x(tb(b));
+      vista.capa.setAttribute('visibility', 'visible');
+      vista.cruz.setAttribute('x1', px); vista.cruz.setAttribute('x2', px);
+
+      const tip = $('tooltip');
+      tip.replaceChildren();
+      const ini = vista.t0 + b * paso;
+      nodo('div', { className: 'h', textContent: `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + paso) * 1000)}` }, tip);
+      const tabla = nodo('table', {}, tip);
+
+      series.forEach((s, i) => {
+        const tr = nodo('tr', {}, tabla);
+        const td0 = nodo('td', {}, tr);
+        nodo('i', {}, td0).style.background = s.color;
+        td0.appendChild(document.createTextNode(s.nombre));
+        PANELES.forEach(({ k }, p) => {
+          const j = valorCerca(s, k, b), pt = vista.puntos[i][p];
+          pt.setAttribute('visibility', j == null ? 'hidden' : 'visible');
+          if (j != null) { pt.setAttribute('cx', x(tb(j))); pt.setAttribute('cy', ys[p](s[k][j])); }
+          nodo('b', { textContent: j == null ? '–' : num(s[k][j]) }, nodo('td', {}, tr));
+        });
+      });
+
+      tip.style.display = 'block';
+      const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(caja - tw, px + 14 + tw > caja ? px - 14 - tw : px + 14)) + 'px';
+      tip.style.top = (m.arr + 4) + 'px';
+    }
+
+    function ocultar() {
+      idx = null;
+      if (vista && vista.capa) vista.capa.setAttribute('visibility', 'hidden');
+      $('tooltip').style.display = 'none';
+    }
+
+    const svg = $('svg');
+    const alMover = e => {
+      if (!vista || !vista.capa) return;
+      const r = svg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (vista.m.izq + vista.W + vista.m.der) / r.width;
+      if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
+      const t = vista.t0 + (px - vista.m.izq) / vista.W * (vista.t1 - vista.t0);
+      marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((t - vista.t0) / vista.paso))));
+    };
+    svg.addEventListener('pointermove', alMover);
+    svg.addEventListener('pointerdown', alMover);
+    svg.addEventListener('pointerleave', ocultar);
+    svg.addEventListener('blur', ocultar);
+    svg.addEventListener('keydown', e => {
+      if (!vista || !vista.capa) return;
+      const ult = vista.nb - 1, salto = e.shiftKey ? 20 : 1;
+      let b = idx == null ? ult : idx;
+      if (e.key === 'ArrowLeft') b = Math.max(0, b - salto);
+      else if (e.key === 'ArrowRight') b = Math.min(ult, b + salto);
+      else if (e.key === 'Home') b = 0;
+      else if (e.key === 'End') b = ult;
+      else if (e.key === 'Escape') return ocultar();
+      else return;
+      e.preventDefault();
+      marcar(b);
+    });
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(dibujar, 150); });
+
+    // ---------- arranque ----------
+    cargarEstaciones().then(() => cargar(true));
+    setInterval(() => { if (!document.hidden) cargar(true); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(false); });
+  </script>
+
+  <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+</body>
+</html>

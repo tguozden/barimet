@@ -272,14 +272,19 @@ def normalizar(texto):
 
 HORAS_MAX = 48
 
-@app.get("/api/viento/{estacion}")
-def viento(estacion: str, horas: float = 4):
-    """Serie de viento medio, ráfaga y dirección de una estación, en columnas (para graficar en el navegador)"""
+def buscar_estacion(estacion):
+    """(passkey, info) por nombre sin tildes o PASSKEY; 404 si no existe"""
     clave = normalizar(estacion)
     passkey, info = next(((p, i) for p, i in {**ESTACIONES, **CHALTEN}.items()
                           if clave in (normalizar(i["nombre"]), normalizar(p))), (None, None))
     if passkey is None:
         raise HTTPException(status_code=404, detail=f"Estación desconocida: {estacion}")
+    return passkey, info
+
+@app.get("/api/viento/{estacion}")
+def viento(estacion: str, horas: float = 4):
+    """Serie de viento medio, ráfaga y dirección de una estación, en columnas (para graficar en el navegador)"""
+    passkey, info = buscar_estacion(estacion)
     horas = min(max(horas, 0.25), HORAS_MAX)
     desde = datetime.now(timezone.utc) - timedelta(hours=horas)
     with Session(engine) as session:
@@ -296,4 +301,25 @@ def viento(estacion: str, horas: float = 4):
         "medio": [f.viento_vel for f in filas],
         "racha": [f.viento_racha for f in filas],
         "dir": [f.viento_dir for f in filas],
+    }
+
+@app.get("/api/temp/{estacion}")
+def temperatura(estacion: str, horas: float = 4):
+    """Serie de temperatura y punto de rocío de una estación, en columnas"""
+    passkey, info = buscar_estacion(estacion)
+    horas = min(max(horas, 0.25), HORAS_MAX)
+    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    with Session(engine) as session:
+        filas = session.execute(
+            text("""SELECT timestamp, temp_c, humedad FROM mediciones
+                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
+            {"p": passkey, "desde": desde},
+        ).all()
+    return {
+        "estacion": info["nombre"],
+        "altura": info.get("altura"),
+        "horas": horas,
+        "t": [int(f.timestamp.timestamp()) for f in filas],
+        "temp": [f.temp_c for f in filas],
+        "rocio": [punto_rocio(f.temp_c, f.humedad) for f in filas],
     }
