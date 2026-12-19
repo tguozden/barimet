@@ -295,3 +295,39 @@ def temperatura(estacion: str, horas: float = 4):
         "temp": [f.temp_c for f in filas],
         "rocio": [punto_rocio(f.temp_c, f.humedad) for f in filas],
     }
+
+def a_nivel_del_mar(altura):
+    """hPa que hay que sumar a la presión absoluta para llevarla al nivel del mar: la diferencia
+    entre 1013.25 y la presión de la atmósfera estándar (ISA) a esa altura. Una constante por estación."""
+    return 1013.25 - 1013.25 * (1 - 2.25577e-5 * altura) ** 5.25588
+
+# Los barómetros no están calibrados entre sí. Corrección en hPa (por nombre sin tildes) que lleva la presión
+# a nivel del mar de cada estación a la de Belgrano: diferencia de los promedios de la última hora, medida el
+# 2026-12-19 a las 9 h. Belgrano es la referencia; Lynch ya coincidía y no se corrige.
+CORRECCION_PRESION = {"varadero": 8.6, "ckite": 0.9, "frey": -3.0, "otto": 4.4, "fortin": -5.0, "moreno": 1.0}
+
+@app.get("/api/presion/{estacion}")
+def presion(estacion: str, horas: float = 4):
+    """Serie de presión absoluta y a nivel del mar (absoluta + constante según la altura + calibración), en columnas"""
+    passkey, info = buscar_estacion(estacion)
+    horas = min(max(horas, 0.25), HORAS_MAX)
+    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    with Session(engine) as session:
+        filas = session.execute(
+            text("""SELECT timestamp, presion_abs FROM mediciones
+                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
+            {"p": passkey, "desde": desde},
+        ).all()
+    altura = info.get("altura")
+    correccion = CORRECCION_PRESION.get(normalizar(info["nombre"]), 0.0)
+    suma = round(a_nivel_del_mar(altura) + correccion, 1) if altura is not None else None
+    return {
+        "estacion": info["nombre"],
+        "altura": altura,
+        "horas": horas,
+        "suma": suma,                # altura + calibración
+        "correccion": correccion,    # solo la calibración contra Belgrano
+        "t": [int(f.timestamp.timestamp()) for f in filas],
+        "abs": [f.presion_abs for f in filas],
+        "mar": [round(f.presion_abs + suma, 1) if f.presion_abs is not None and suma is not None else None for f in filas],
+    }

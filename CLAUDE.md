@@ -17,7 +17,9 @@ Nginx (puerto 80)
          ├── /                  → /var/www/barimet/index.html (viento 24 h)
          ├── /ahora/            → /var/www/barimet/ahora/index.html (último dato de cada estación)
          ├── /temp/             → /var/www/barimet/temp/index.html (temperatura y punto de rocío 24 h)
+         ├── /presion/          → /var/www/barimet/presion/index.html (presión a nivel del mar 24 h)
          ├── /rosas/            → /var/www/barimet/rosas/index.html (rosa de vientos 2 h, SVG en el navegador)
+         ├── /sondeo/           → /var/www/barimet/sondeo/index.html (T y Td según la altura, barbas de viento)
 
         ├── /api/              → FastAPI (puerto 8080)
         └── /data/             → FastAPI (puerto 8080)
@@ -40,7 +42,7 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 - `~/barimet/index.html` — página principal: viento medio y ráfaga de las últimas 24 h (gráfico en el navegador)
 - `~/barimet/ahora/index.html` — cards con el último dato de cada estación
 - `~/barimet/rosas/index.html` — rosa de vientos de la estación elegida (SVG en el navegador)
-- `/var/www/barimet/` — copias de `index.html`, `ahora/`, `temp/` y `rosas/` servidas por nginx (copiar después de editar en `~/barimet`)
+- `/var/www/barimet/` — copias de `index.html`, `ahora/`, `temp/`, `presion/`, `rosas/` y `sondeo/` servidas por nginx (copiar después de editar en `~/barimet`)
 - `~/.cloudflared/config.yml` — configuración del tunnel Cloudflare
 - `/etc/nginx/sites-available/barimet` — configuración de Nginx
 - `/etc/systemd/system/barimet.service` — servicio systemd de uvicorn
@@ -76,6 +78,7 @@ DATABASE_URL=postgresql://tomi:PASSWORD@localhost/barimet
 | `/api/estaciones` | GET | Último dato de cada estación (excluye CHALTEN) |
 | `/api/viento/{estacion}?horas=24` | GET | Serie de viento (columnas `t`, `medio`, `racha`, `dir`); `estacion` es el nombre sin tildes o el PASSKEY; máximo 48 h |
 | `/api/temp/{estacion}?horas=24` | GET | Serie de temperatura (columnas `t`, `temp`, `rocio`; rocío calculado con la humedad); igual que `/api/viento/` |
+| `/api/presion/{estacion}?horas=24` | GET | Serie de presión (columnas `t`, `abs`, `mar`); `mar` = absoluta + `suma`, una constante por estación: 1013.25 menos la presión de la atmósfera estándar a su altura (`a_nivel_del_mar()`), más la calibración `CORRECCION_PRESION` de `main.py`; igual que `/api/viento/` |
 | `/` | GET | Estado del servidor |
 
 ## Base de datos
@@ -109,6 +112,8 @@ Si se cambia `medicion_ecowitt()` hay que reiniciar los dos servicios: `barimet`
 
 El mismo servicio abre un segundo cliente MQTT (`EMQX_HOST`, `EMQX_PORT` en `.env`) contra un broker público, sin usuario: cualquiera puede publicar en esos tópicos. Un tópico por estación (`OTTO_TOPIC`, `BOLSON_TOPIC`); la tabla `ESTACIONES_JSON` de `mqtt_ingesta.py` dice qué `estacion_id` le corresponde y qué clave trae la batería. Cada ~10–50 s llega un JSON en imperial sin PASSKEY ni hora; se guarda con la hora de llegada, y se descartan los mensajes idénticos seguidos (llegan duplicados). Conversión en `medicion_json()`. Claves: `t` temp °F, `h` humedad (si falta, se calcula con `d`, punto de rocío °F), `ih` humedad dentro de la caja (`humedad_interior`), `w` viento mph, `wg` ráfaga mph, `wd` dirección, `b` presión absoluta inHg, `r` lluvia in/h, `dr` lluvia del día in, `s` radiación, `U` UV. Batería (`vin`): en otto `v` (batería solar), en bolson (Piltri) `ve` (batería de la estación; 0 = no medida); `vi` es la del repetidor y no se guarda. No se usan `i`, `n`, `rs` (RSSI) y `sn` (SNR). Lo que una estación no manda queda en NULL (bolson no tiene barómetro ni tasa de lluvia).
 
+Control de calidad (por LoRa a veces llega un mensaje roto, casi todo en 0): `fuera_de_rango()` descarta el mensaje entero si una variable sale de `LIMITES` (presión 600–1100 hPa, temp −40–50 °C, humedad y humedad interior 1–100 %, viento hasta 250 km/h, ráfaga hasta 300) y lo deja en el log como "mensaje descartado". La batería fuera de 10.5–16 V queda en NULL. El 2026-12-19 se limpió a mano la historia de otto: un mensaje roto borrado (18/12 16:41) y tres baterías de 10.0/20.0 V en NULL; el resto de las variables no tenía saltos.
+
 ## Conversiones imperial → métrico
 
 ```python
@@ -136,7 +141,8 @@ Las estaciones de Chaltén (China, Termo, Repe) siguen en el dict `CHALTEN` y se
 
 ## Pendiente
 
-- Wind barbs: mostrar velocidad/racha con barbas meteorológicas. Intentado con SVG manual, quedó solo el círculo de calma. Requiere una librería apropiada.
+- Presión: los barómetros no están calibrados entre sí. `CORRECCION_PRESION` en `main.py` los lleva a coincidir con Belgrano (diferencia de promedios de una hora, medida el 2026-12-19; Lynch ya coincidía). Recalcular si se cambia o recalibra un sensor; una estación nueva entra sin corrección.
+- Barbas de viento en `/` (ya están en `/sondeo/`, función `barba()` en SVG a mano).
 
 ## Página web
 
@@ -144,12 +150,14 @@ Las estaciones de Chaltén (China, Termo, Repe) siguen en el dict `CHALTEN` y se
   - Arriba del gráfico, una fila por estación, todo alineado a la derecha (el espacio libre queda a la izquierda): nombre, flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba), temperatura en °C (último dato de `/api/estaciones`) y un cronómetro "hace 42 s" desde el último dato, que se actualiza cada segundo (la hora exacta en el title). En celular el cronómetro no se muestra. Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
   - El área de ráfaga va del medio a la máxima del intervalo, no de la mínima a la máxima: la ráfaga ya viene calculada por la estación cada ~16 s, y su mínimo dentro de un intervalo depende del largo del intervalo y puede quedar por debajo del medio.
   - Debajo, un segundo panel con la dirección (promedio vectorial de cada intervalo) en puntitos, compartiendo el eje x; los grados crecen hacia arriba, corrido para que el corte quede en el sur: de abajo a arriba S, O, N, E, S. Las horas van entre los dos paneles.
-  - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/temp/`, `/rosas/`) tienen el script de GoatCounter.
+  - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/temp/`, `/presion/`, `/rosas/`, `/sondeo/`) tienen el script de GoatCounter.
 - `/temp/` igual que `/` (estaciones, URL `?estaciones=`, 8 h en celular, eje y a la derecha, actualiza cada minuto) pero con un solo panel de líneas: temperatura y punto de rocío, las dos llenas y con el color de cada estación (el rocío queda siempre abajo), una sola escala, promedio por intervalo. Arriba, una fila por estación: nombre y altura, temperatura y rocío en °C, flecha de dirección y ráfaga en km/h (último dato de `/api/estaciones`), y el mismo cronómetro "hace 42 s". Checkbox "punto de rocío" para mostrarlo u ocultarlo (guardado en localStorage). Datos de `/api/temp/`. Fuente: `~/barimet/temp/index.html`.
 - `/ahora/` muestra una card por estación con último dato (presión relativa y absoluta; si la estación no manda la relativa, como otto, solo la absoluta)
 - Actualiza automáticamente cada 10 segundos via fetch a `/api/estaciones`
 - `/rosas/` muestra una sola rosa de vientos de las últimas 2 h, de la estación elegida (botones de opción única, Moreno por defecto; de `?estaciones=` toma la primera). Puntos azules desvaneciéndose con el tiempo, rojos los últimos 5 min, verde el último, con leyenda debajo (azul y rojo) y arriba, bajo el nombre, la del punto verde: "último dato" con un cronómetro "hace 42 s" que se actualiza cada segundo y la temperatura actual (de `/api/estaciones`). Se dibuja en el navegador en SVG con datos de `/api/viento/` (solo mediciones con medio > 0 y dirección): ángulo = dirección, distancia = ráfaga, anillos cada 10 km/h o 5 nudos (selector km/h – nudos compartido con `/`). Debajo, la razón ráfaga/medio en el tiempo. Tooltip con hora, ráfaga, medio, dirección y razón. Se actualiza cada minuto.
-- `/`, `/temp/` y `/rosas/` tienen arriba a la derecha botones para pasar de una sección a otra (se mantiene `?estaciones=`)
+- `/presion/` igual que `/temp/` pero con la presión a nivel del mar (`/api/presion/`); solo las estaciones con barómetro (Piltri no tiene); por defecto Moreno, Belgrano, Lynch y Fortín (`POR_DEFECTO`). Leyenda: solo nombre, altura y cronómetro, sin valores. Fuente: `~/barimet/presion/index.html`.
+- `/sondeo/`: último dato de cada estación (`/api/estaciones`, sin Piltri: está en El Bolsón) en un diagrama altura (msnm) vs temperatura: puntos rojos T y verdes Td; líneas sutiles unen las T y las Td de Moreno, Belgrano, Otto, Frey y Lynch (`PERFIL`), el resto solo puntos; adiabáticas secas de fondo. A la derecha, una columna con cada estación a su altura (separadas si se pisan, con guía punteada): barba de viento medio en nudos (convención del hemisferio sur: barbas a la izquierda; media 5, barba 10, banderín 50, círculo calma), nombre y altura. No muestra estaciones sin datos en la última media hora.
+- `/`, `/temp/`, `/presion/`, `/rosas/` y `/sondeo/` tienen arriba a la derecha botones Viento | Temp | Presión | Rosas | Sondeo (se mantiene `?estaciones=`)
 - Indicador online/offline (verde/rojo) según si el último dato tiene menos de 5 minutos
 - Muestra: temperatura / punto de rocío, humedad (con barra), viento / racha con flecha direccional, presión relativa y absoluta, radiación solar, UV
 

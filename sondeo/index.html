@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sondeo — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem;
+              display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+    .header p { font-size: 14px; color: #888780; margin-top: 4px; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { max-width: 100%; overflow-x: auto; } .nav a { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --grid: #ecebe6;
+      --axis: #c9c7bf;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      --temp: #d64933;
+      --rocio: #2f9e44;
+      --adiabatica: #e8c9a0;
+      max-width: 1050px; margin: 0 auto;
+    }
+    .controles { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+    .leyenda { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: #55534d; }
+    .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+    .leyenda i { width: 11px; height: 11px; border-radius: 50%; }
+    .leyenda .adiab { width: 18px; height: 0; border-radius: 0; border-top: 2px solid var(--adiabatica); }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+    #grafico { transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg { display: block; width: 100%; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+    .nombre { font-size: 13px; font-weight: 600; fill: var(--text-primary); }
+    .alt { font-size: 11px; font-weight: 400; fill: var(--text-secondary); }
+    .nota { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) {
+      body { padding: 1rem; }
+      .card { padding: 10px 6px 8px; }
+      .nombre { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h1>Sondeo</h1>
+      <p>Último dato de cada estación · temperatura y punto de rocío según la altura · se actualiza cada minuto</p>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/">Rosas</a><a href="/sondeo/" aria-current="page">Sondeo</a></nav>
+  </div>
+
+  <div class="viz-root">
+    <div class="controles">
+      <div class="leyenda">
+        <span><i style="background: var(--temp)"></i>temperatura</span>
+        <span><i style="background: var(--rocio)"></i>punto de rocío</span>
+        <span><i class="adiab"></i>adiabática seca (9.8 °C/km)</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="grafico"><svg id="svg" role="img" aria-label="Sondeo"></svg></div>
+      <p class="nota" id="viejas" hidden></p>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </div>
+
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank">visitas</a></div>
+
+  <script>
+    const REFRESCO_MS = 60000;
+    const VIEJO_S = 30 * 60;            // las estaciones sin datos en media hora no se grafican
+    const EXCLUIDAS = ['piltri'];       // Piltri está en El Bolsón, otro valle
+    // estaciones cuyos puntos se unen en un perfil (una de cada altura), de abajo hacia arriba
+    const PERFIL = ['moreno', 'belgrano', 'otto', 'frey', 'lynch'];
+    const ADIABATICA = 9.8;             // °C por km
+    const NS = 'http://www.w3.org/2000/svg';
+    const $ = id => document.getElementById(id);
+    let estaciones = [];                // último dato de cada estación con altura
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    const num = v => v == null ? '–' : v.toFixed(1);
+
+    function pasoLindo(rango, n) {
+      const bruto = rango / n, mag = 10 ** Math.floor(Math.log10(bruto));
+      for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= bruto) return m * mag;
+    }
+
+    // ---------- barba de viento ----------
+    // (x, y): estación; dir: de dónde viene (0 = N, horario); kt: velocidad en nudos.
+    // El asta va hacia donde viene el viento; en el hemisferio sur las barbas van a la izquierda.
+    function barba(padre, x, y, dir, kt, L) {
+      const g = el('g', { stroke: 'var(--text-primary)', fill: 'var(--text-primary)', 'stroke-width': 1.5, 'stroke-linecap': 'round' }, padre);
+      const v = Math.round(kt / 5) * 5;
+      if (v === 0 || dir == null) {
+        el('circle', { cx: x, cy: y, r: 5, fill: 'none' }, g);
+        el('circle', { cx: x, cy: y, r: 2, stroke: 'none' }, g);
+        return;
+      }
+      const a = dir * Math.PI / 180;
+      const ux = Math.sin(a), uy = -Math.cos(a);        // hacia donde viene el viento (y del SVG crece hacia abajo)
+      const px = uy, py = -ux;                           // perpendicular izquierda (hemisferio sur)
+      const P = s => [x + ux * s, y + uy * s];           // punto del asta a s px de la estación
+      const largo = L * 0.45, incl = L * 0.12, sep = L * 0.15, banderin = L * 0.22;
+      const linea = (a, b) => el('line', { x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1) }, g);
+      const punta = (s, f) => { const [bx, by] = P(s); return [bx + px * largo * f + ux * incl * f, by + py * largo * f + uy * incl * f]; };
+
+      linea([x, y], P(L));
+      el('circle', { cx: x, cy: y, r: 2.5, stroke: 'none' }, g);
+      let resto = v, s = L;
+      while (resto >= 50) {                              // banderines, desde la punta
+        const [ax, ay] = P(s), [bx, by] = P(s - banderin), [cx, cy] = P(s - banderin / 2);
+        el('polygon', { points: `${ax},${ay} ${bx},${by} ${cx + px * largo},${cy + py * largo}`, 'stroke-linejoin': 'round' }, g);
+        resto -= 50; s -= banderin + sep * 0.6;
+      }
+      while (resto >= 10) { linea(P(s), punta(s, 1)); resto -= 10; s -= sep; }
+      if (resto >= 5) {
+        if (s === L) s -= sep;                           // media barba sola: no va en la punta
+        linea(P(s), punta(s, 0.5));
+      }
+    }
+
+    // ---------- datos ----------
+    async function cargar() {
+      $('grafico').classList.add('cargando');
+      try {
+        const r = await fetch('/api/estaciones');
+        if (!r.ok) throw new Error(`error ${r.status}`);
+        estaciones = (await r.json()).filter(e => e.altura != null && !EXCLUIDAS.includes(e.nombre.toLowerCase()))
+          .map(e => ({ ...e, t: new Date(e.timestamp).getTime() / 1000 }));
+        $('error').hidden = true;
+      } catch (e) {
+        $('error').hidden = false;
+        $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
+      }
+      $('grafico').classList.remove('cargando');
+      dibujar();
+    }
+
+    // ---------- gráfico ----------
+    function dibujar() {
+      const svg = $('svg');
+      svg.replaceChildren();
+      const ancho = svg.clientWidth || 800, chico = ancho < 600;
+      const ahora = Date.now() / 1000;
+      const vivas = estaciones.filter(e => ahora - e.t < VIEJO_S && e.temp_c != null);
+      const viejas = estaciones.filter(e => !vivas.includes(e));
+      $('viejas').hidden = !viejas.length;
+      $('viejas').textContent = viejas.length ? `Sin datos en la última media hora: ${viejas.map(e => e.nombre).join(', ')}.` : '';
+
+      // a la izquierda el diagrama, a la derecha una columna con barba y datos de cada estación
+      const fila = chico ? 42 : 46;                     // alto mínimo de cada estación en la columna
+      const colW = chico ? 120 : 170, sepCol = chico ? 14 : 28;
+      const m = { izq: chico ? 40 : 48, arr: 16, abj: 30 };
+      const alto = Math.max(chico ? 420 : 520, vivas.length * fila + m.arr + m.abj);
+      const W = ancho - m.izq - colW - sepCol, H = alto - m.arr - m.abj;
+      const colX = m.izq + W + sepCol;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      if (!vivas.length) {
+        el('text', { x: ancho / 2, y: alto / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = 'Sin datos recientes';
+        return;
+      }
+
+      // escalas: altura (cada 200 m) y temperatura
+      const alts = vivas.map(e => e.altura);
+      const zPaso = chico && Math.max(...alts) - Math.min(...alts) > 1000 ? 400 : 200;
+      const zlo = Math.floor((Math.min(...alts) - 120) / zPaso) * zPaso;
+      const zhi = Math.ceil((Math.max(...alts) + 120) / zPaso) * zPaso;
+      const temps = vivas.flatMap(e => [e.temp_c, e.rocio]).filter(v => v != null);
+      const tPaso = pasoLindo(Math.max(6, Math.max(...temps) - Math.min(...temps) + 4), chico ? 4 : 7);
+      const tlo = Math.floor((Math.min(...temps) - 1) / tPaso) * tPaso;
+      const thi = Math.ceil((Math.max(...temps) + 1) / tPaso) * tPaso;
+      const x = v => m.izq + (v - tlo) / (thi - tlo) * W;
+      const y = z => m.arr + H - (z - zlo) / (zhi - zlo) * H;
+
+      // grilla y ejes
+      for (let z = zlo; z <= zhi; z += zPaso) {
+        const yy = Math.round(y(z)) + 0.5;
+        el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: 'var(--grid)', 'shape-rendering': 'crispEdges' }, svg);
+        el('text', { x: m.izq - 6, y: y(z) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = z;
+      }
+      el('text', { x: m.izq - 6, y: m.arr - 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = 'msnm';
+      for (let v = tlo; v <= thi + 1e-9; v += tPaso) {
+        const xx = Math.round(x(v)) + 0.5;
+        el('line', { x1: xx, x2: xx, y1: m.arr, y2: m.arr + H, stroke: Math.abs(v) < 1e-9 ? 'var(--axis)' : 'var(--grid)', 'shape-rendering': 'crispEdges' }, svg);
+        el('text', { x: x(v), y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = +v.toFixed(1);
+      }
+      el('text', { x: m.izq + W, y: m.arr + H + 18, 'text-anchor': 'start', dx: 6, class: 'tick' }, svg).textContent = '°C';
+
+      // adiabáticas secas: T baja 9.8 °C por km, una cada dos líneas de grilla
+      const clip = el('clipPath', { id: 'area' }, el('defs', {}, svg));
+      el('rect', { x: m.izq, y: m.arr, width: W, height: H }, clip);
+      const ga = el('g', { 'clip-path': 'url(#area)', stroke: 'var(--adiabatica)', 'stroke-width': 1.2 }, svg);
+      const caida = ADIABATICA * (zhi - zlo) / 1000;
+      for (let c = tlo; c <= thi + caida + 1e-9; c += 2 * tPaso)
+        el('line', { x1: x(c), y1: y(zlo), x2: x(c - caida), y2: y(zhi) }, ga);
+
+      // perfiles: línea sutil que une las estaciones de PERFIL, ordenadas por altura
+      const perfil = vivas.filter(e => PERFIL.includes(e.nombre.toLowerCase())).sort((a, b) => a.altura - b.altura);
+      for (const [k, color] of [['temp_c', 'var(--temp)'], ['rocio', 'var(--rocio)']]) {
+        const d = perfil.filter(e => e[k] != null).map((e, i) => (i ? 'L' : 'M') + x(e[k]).toFixed(1) + ',' + y(e.altura).toFixed(1)).join('');
+        if (d) el('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-opacity': 0.4, 'stroke-linejoin': 'round' }, svg);
+      }
+      // cada estación: un punto de rocío y uno de temperatura
+      for (const e of vivas) {
+        const yy = y(e.altura);
+        if (e.rocio != null) el('circle', { cx: x(e.rocio), cy: yy, r: 5, fill: 'var(--rocio)', stroke: '#fff', 'stroke-width': 1.5 }, svg)
+          .appendChild(document.createElementNS(NS, 'title')).textContent = `${e.nombre}: rocío ${num(e.rocio)} °C`;
+        el('circle', { cx: x(e.temp_c), cy: yy, r: 5, fill: 'var(--temp)', stroke: '#fff', 'stroke-width': 1.5 }, svg)
+          .appendChild(document.createElementNS(NS, 'title')).textContent = `${e.nombre}: temperatura ${num(e.temp_c)} °C`;
+      }
+
+      // columna: cada estación a su altura; si se pisan, se separan y una guía marca la altura real
+      const orden = [...vivas].sort((a, b) => b.altura - a.altura || a.nombre.localeCompare(b.nombre));
+      const pos = orden.map(e => y(e.altura));
+      const arriba = m.arr + fila / 2 - 8, abajo = m.arr + H - fila / 2 + 8;
+      for (let i = 0; i < pos.length; i++) pos[i] = Math.max(pos[i], arriba, i ? pos[i - 1] + fila : -Infinity);
+      for (let i = pos.length - 1; i >= 0; i--) pos[i] = Math.min(pos[i], abajo, i < pos.length - 1 ? pos[i + 1] - fila : Infinity);
+
+      const L = chico ? 20 : 26, bx = colX + L + 4, tx = bx + L + (chico ? 6 : 10);
+      orden.forEach((e, i) => {
+        const y0 = y(e.altura), yl = pos[i];
+        el('path', { d: `M${m.izq + W},${y0} L${m.izq + W + sepCol * 0.35},${y0} L${colX},${yl}`, fill: 'none', stroke: 'var(--axis)', 'stroke-width': 1, 'stroke-dasharray': '2 2' }, svg);
+        barba(svg, bx, yl, e.viento_dir, (e.viento_vel || 0) / 1.852, L);
+        const t1 = el('text', { x: tx, y: yl + 4, class: 'nombre' }, svg);
+        t1.textContent = e.nombre + ' ';
+        el('tspan', { class: 'alt' }, t1).textContent = `${e.altura} m`;
+      });
+
+      svg.setAttribute('aria-label', 'Sondeo con el último dato de cada estación: ' + orden.map(e =>
+        `${e.nombre} ${e.altura} m, temperatura ${num(e.temp_c)}, rocío ${num(e.rocio)} °C, viento ${num(e.viento_vel)} km/h del ${e.viento_dir}°`).join('; '));
+    }
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(dibujar, 150); });
+
+    cargar();
+    setInterval(() => { if (!document.hidden) cargar(); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+  </script>
+
+  <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+</body>
+</html>

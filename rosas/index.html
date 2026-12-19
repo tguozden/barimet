@@ -18,6 +18,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { max-width: 100%; overflow-x: auto; } .nav a { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
 
     .viz-root {
       --surface-1: #ffffff;
@@ -86,7 +87,7 @@
       <h1>Rosas de vientos</h1>
       <p>Últimas 2 horas · ráfaga y dirección de cada medición · se actualiza cada minuto</p>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temperatura</a><a href="/rosas/" aria-current="page">Rosas de vientos</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/" aria-current="page">Rosas</a><a href="/sondeo/">Sondeo</a></nav>
   </div>
 
   <div class="viz-root">

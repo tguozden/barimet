@@ -59,8 +59,30 @@ def humedad_de_rocio(t, td):
 
 
 def bateria(x):
-    """tensión de la batería; 0 es que la estación no la mide"""
-    return float(x) or None
+    """tensión de la batería; 0 es que la estación no la mide. Fuera de 10.5–16 V es basura
+    de la transmisión (en otto llegaron 10.0 y 20.0 V en mensajes por lo demás buenos)."""
+    v = float(x)
+    return v if 10.5 <= v <= 16 else None
+
+
+# Control de calidad de las estaciones JSON: por LoRa a veces llega un mensaje roto, con casi todo
+# en 0 (otto, 18/12/2026: presión 0, humedad interior 0, humedad 19 %). Se descarta entero.
+LIMITES = {
+    "presion_abs":      (600, 1100),   # hPa
+    "temp_c":           (-40, 50),
+    "humedad":          (1, 100),
+    "humedad_interior": (1, 100),      # adentro de la caja nunca es 0
+    "viento_vel":       (0, 250),      # km/h
+    "viento_racha":     (0, 300),
+}
+
+def fuera_de_rango(m):
+    """nombre de la primera variable fuera de rango, o None si el mensaje es creíble"""
+    for col, (lo, hi) in LIMITES.items():
+        v = getattr(m, col)
+        if v is not None and not lo <= v <= hi:
+            return f"{col}={v}"
+    return None
 
 
 def medicion_json(estacion_id, clave_bateria, datos):
@@ -111,7 +133,12 @@ def estacion_json(topic, payload):
         return None
     ultimo_json[topic] = payload
     estacion_id, clave_bateria = ESTACIONES_JSON[topic]
-    return medicion_json(estacion_id, clave_bateria, json.loads(payload))
+    m = medicion_json(estacion_id, clave_bateria, json.loads(payload))
+    motivo = fuera_de_rango(m)
+    if motivo:
+        log.warning("%s: mensaje descartado (%s): %.200s", estacion_id, motivo, payload)
+        return None
+    return m
 
 
 def cliente(nombre, host, port, topics, convertir, client_id, clean_session, user=None, password=None):
