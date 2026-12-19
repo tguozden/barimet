@@ -239,34 +239,6 @@ def todas_estaciones():
                 })
         return resultado
 
-@app.get("/api/chalten")
-def estaciones_chalten():
-    with Session(engine) as session:
-        mediciones = ultimas_mediciones(session)
-        mediciones_dict = {m.estacion_id: m for m in mediciones}
-        resultado = []
-        for estacion_id, info in CHALTEN.items():
-            m = mediciones_dict.get(estacion_id)
-            if not m:
-                continue
-            resultado.append({
-                "nombre": info.get("nombre", estacion_id),
-                "altura": info.get("altura"),
-                "timestamp": m.timestamp.isoformat(),
-                "temp_c": m.temp_c,
-                "humedad": m.humedad,
-                "rocio": punto_rocio(m.temp_c, m.humedad, m.presion_rel),
-                "viento_vel": m.viento_vel,
-                "viento_racha": m.viento_racha,
-                "viento_dir": m.viento_dir,
-                "presion_rel": m.presion_rel,
-                "presion_abs": m.presion_abs,
-                "radiacion_solar": m.radiacion_solar,
-                "uv": m.uv,
-                "vin": m.vin,
-            })
-        return resultado
-
 def normalizar(texto):
     return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
 

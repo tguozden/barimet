@@ -45,14 +45,15 @@
     .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
 
     /* último dato de cada estación tildada */
-    .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
+    .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
     .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; justify-self: end; }
     .ahora .nom i { width: 14px; height: 3px; border-radius: 2px; }
     .ahora .cab { font-size: 12px; color: var(--text-secondary); text-align: center; grid-column: span 2; }
     /* todos los valores tienen un decimal: alineados a la derecha quedan alineados por el punto */
+    .ahora .v small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
     .ahora .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; justify-self: end; }
     .flecha { display: inline-block; font-size: 22px; line-height: 1; }
-    .ahora .est { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; justify-self: end; }
+    .ahora .est { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; justify-self: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ahora .est b { width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
     .ahora .est.off b { background: #d63c3c; }
 
@@ -84,19 +85,28 @@
       .footer { grid-template-columns: 1fr; }
       .footer > a { grid-column: 1; justify-self: center; }
       body { padding: 1rem; }
-      .ahora { grid-template-columns: 1fr auto auto auto; gap: 4px 14px; }
+      .ahora { grid-template-columns: 1fr auto auto auto auto; gap: 4px 12px; }
       .ahora .est { display: none; }
       .ahora .v { font-size: 17px; }
       .card { padding: 10px 8px 6px; }
       .ahora .nom { min-width: 0; }
     }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
   </style>
 </head>
 <body>
 
   <div class="header">
-    <h1>Viento</h1>
-    <p>Últimas <span id="horas">24</span> horas · viento medio y ráfaga máxima · se actualiza cada minuto</p>
+    <div>
+      <h1>Viento</h1>
+      <p>Últimas <span id="horas">24</span> horas · viento medio y ráfaga máxima · se actualiza cada minuto</p>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/" aria-current="page">Viento</a><a href="/temp/">Temperatura</a><a href="/rosas/">Rosas de vientos</a></nav>
   </div>
 
   <div class="viz-root">
@@ -147,6 +157,7 @@
     let estaciones = [];                // [{nombre, clave, color}]
     let elegidas = new Set();           // claves tildadas
     const datos = {};                   // clave -> respuesta de /api/viento
+    let ultimos = {};                   // clave -> último dato de /api/estaciones (para la temperatura)
     let series = [], vista = null, idx = null;
 
     function el(tag, attrs, padre) {
@@ -162,10 +173,28 @@
       return e;
     }
 
+    // cronómetro: "hace 42 s", se actualiza cada segundo (en .est el punto se pone rojo a los 5 min)
+    function hace(seg) {
+      seg = Math.max(0, Math.floor(seg));
+      if (seg < 60) return `hace ${seg} s`;
+      if (seg < 3600) return `hace ${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
+      return `hace ${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
+    }
+    function tic() {
+      const ahora = Date.now() / 1000;
+      for (const s of document.querySelectorAll('.hace[data-t]')) {
+        const edad = ahora - s.dataset.t;
+        s.textContent = hace(edad);
+        const est = s.closest('.est');
+        if (est) est.classList.toggle('off', edad > 300);
+      }
+    }
+    setInterval(tic, 1000);
+
     // ---------- estaciones y selección ----------
     function leerURL() {
       const p = new URLSearchParams(location.search);
-      const lista = p.get('estaciones') || p.get('estacion');   // ?estacion= viene de /vientos2/
+      const lista = p.get('estaciones') || p.get('estacion');   // ?estacion= de links viejos
       return lista ? lista.split(',').map(normalizar).filter(Boolean) : [PRIMERA];
     }
     function escribirURL() {
@@ -210,12 +239,19 @@
       datos[e.clave].cargado = Date.now();
     }
 
+    // último dato de cada estación (temperatura de la leyenda): una consulta para todas
+    async function traerUltimos() {
+      const r = await fetch('/api/estaciones');
+      if (!r.ok) throw new Error(`temperatura: error ${r.status}`);
+      ultimos = Object.fromEntries((await r.json()).map(e => [normalizar(e.nombre), e]));
+    }
+
     // todas = true: refresca todas las tildadas; false: solo trae las que faltan
     async function cargar(todas) {
       const sel = estaciones.filter(e => elegidas.has(e.clave));
       const faltan = sel.filter(e => todas || !datos[e.clave] || Date.now() - datos[e.clave].cargado > REFRESCO_MS);
       if (faltan.length) $('grafico').classList.add('cargando');
-      const res = await Promise.allSettled(faltan.map(traer));
+      const res = await Promise.allSettled([...faltan.map(traer), traerUltimos()]);
       const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
       $('error').hidden = !fallas.length;
       $('error').textContent = fallas.length ? `No se pudieron cargar los datos (${fallas.join(', ')})` : '';
@@ -232,6 +268,7 @@
       // encabezado: km/h centrado sobre ráfaga y medio
       nodo('div', {}, cont); nodo('div', {}, cont);
       nodo('div', { className: 'cab', textContent: UNIDADES[unidad].nombre }, cont);
+      nodo('div', { className: 'cab', textContent: 'temp.' }, cont).style.gridColumn = 'auto';
       nodo('div', { className: 'est' }, cont);
       for (const e of sel) {
         const d = datos[e.clave], n = d.t.length, u = n - 1;
@@ -248,10 +285,14 @@
         } else cd.textContent = '–';
         nodo('div', { className: 'v', textContent: num(n ? conv(d.racha[u]) : null), title: 'ráfaga' }, cont);
         nodo('div', { className: 'v', textContent: num(n ? conv(d.medio[u]) : null), title: 'medio' }, cont);
+        const temp = ultimos[e.clave] ? ultimos[e.clave].temp_c : null;
+        const ct = nodo('div', { className: 'v', textContent: num(temp), title: 'temperatura' }, cont);
+        if (temp != null) nodo('small', { textContent: ' °C' }, ct);
         const edad = n ? Date.now() / 1000 - d.t[u] : Infinity;
         const est = nodo('div', { className: 'est' + (edad > 300 ? ' off' : '') }, cont);
         nodo('b', {}, est);
-        est.appendChild(document.createTextNode(n ? `último ${fmtHoraSeg.format(d.t[u] * 1000)}` : 'sin datos'));
+        if (n) nodo('span', { className: 'hace', title: `último dato ${fmtHoraSeg.format(d.t[u] * 1000)}`, textContent: hace(edad) }, est).dataset.t = d.t[u];
+        else est.appendChild(document.createTextNode('sin datos'));
       }
     }
 
@@ -501,6 +542,11 @@
   </script>
 
   <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+  <script>
+    document.querySelectorAll('.nav a').forEach(a =>
+      a.addEventListener('click', () => { a.search = location.search; }));
+  </script>
 
 </body>
 </html>

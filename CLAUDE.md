@@ -17,9 +17,7 @@ Nginx (puerto 80)
          ├── /                  → /var/www/barimet/index.html (viento 24 h)
          ├── /ahora/            → /var/www/barimet/ahora/index.html (último dato de cada estación)
          ├── /temp/             → /var/www/barimet/temp/index.html (temperatura y punto de rocío 24 h)
-         ├── /chalten           → /var/www/barimet/chalten.html
-         ├── /vientos/          → /var/www/barimet/vientos/index.html
-         ├── /vientos2/         → /var/www/barimet/vientos2/index.html (redirige a /)
+         ├── /rosas/            → /var/www/barimet/rosas/index.html (rosa de vientos 2 h, SVG en el navegador)
 
         ├── /api/              → FastAPI (puerto 8080)
         └── /data/             → FastAPI (puerto 8080)
@@ -41,11 +39,8 @@ PostgreSQL (base de datos: barimet, usuario: tomi)
 - `~/barimet/.env` — variables de entorno (no va al repo)
 - `~/barimet/index.html` — página principal: viento medio y ráfaga de las últimas 24 h (gráfico en el navegador)
 - `~/barimet/ahora/index.html` — cards con el último dato de cada estación
-- `~/barimet/chalten.html` — página para estaciones de Chaltén
-- `/var/www/barimet/index.html` y `/var/www/barimet/ahora/index.html` — copias servidas por nginx (copiar después de editar en `~/barimet`)
-- `/var/www/barimet/chalten.html` — página /chalten servida por nginx
-- `/var/www/barimet/vientos/index.html` — página /vientos servida por nginx
-- `/var/www/barimet/vientos/rosa_de_vientos_*.png` — figuras mostradas en /vientos (una por estación)
+- `~/barimet/rosas/index.html` — rosa de vientos de la estación elegida (SVG en el navegador)
+- `/var/www/barimet/` — copias de `index.html`, `ahora/`, `temp/` y `rosas/` servidas por nginx (copiar después de editar en `~/barimet`)
 - `~/.cloudflared/config.yml` — configuración del tunnel Cloudflare
 - `/etc/nginx/sites-available/barimet` — configuración de Nginx
 - `/etc/systemd/system/barimet.service` — servicio systemd de uvicorn
@@ -79,7 +74,6 @@ DATABASE_URL=postgresql://tomi:PASSWORD@localhost/barimet
 |---|---|---|
 | `/data/report/` | POST | Recibe datos de las estaciones (form-urlencoded) |
 | `/api/estaciones` | GET | Último dato de cada estación (excluye CHALTEN) |
-| `/api/chalten` | GET | Último dato de cada estación de Chaltén |
 | `/api/viento/{estacion}?horas=24` | GET | Serie de viento (columnas `t`, `medio`, `racha`, `dir`); `estacion` es el nombre sin tildes o el PASSKEY; máximo 48 h |
 | `/api/temp/{estacion}?horas=24` | GET | Serie de temperatura (columnas `t`, `temp`, `rocio`; rocío calculado con la humedad); igual que `/api/viento/` |
 | `/` | GET | Estado del servidor |
@@ -138,13 +132,7 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 | Piltri (por MQTT, JSON; id y tópico `bolson`) | 1100 msnm |
 | Frey | 1770 msnm |
 
-### Estaciones Chaltén (en `/chalten`)
-
-| Nombre | Altura |
-|---|---|
-| China | 2000 msnm |
-| Termo | 1500 msnm |
-| Repe | 1200 msnm |
+Las estaciones de Chaltén (China, Termo, Repe) siguen en el dict `CHALTEN` y se guardan, pero ya no hay página ni endpoint propio (se sacaron `/chalten` y `/api/chalten`).
 
 ## Pendiente
 
@@ -153,18 +141,15 @@ Los PASSKEY están solo en `estaciones.py` (fuera del repo), en los dicts `ESTAC
 ## Página web
 
 - `/` muestra el viento como un área translúcida entre el medio (promedio) y la ráfaga máxima, sin línea de medio, de las últimas 24 h (8 h en pantallas de menos de 600 px; la API se pide igual con 24 h). Selector km/h – nudos (guardado en localStorage). Checkboxes por estación (Moreno tildada por defecto); varias se superponen, cada una con un color fijo. Selección en la URL: `/?estaciones=moreno,frey`. El gráfico se dibuja en el navegador en SVG, sin librerías, con datos de `/api/viento/`; agrupa en intervalos de ~2 px (unos 3 min, tanto en escritorio con 24 h como en celular con 8 h). Se actualiza cada minuto.
-  - Arriba del gráfico, una fila por estación, todo alineado a la derecha (el espacio libre queda a la izquierda): nombre, flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba) y "último HH:MM:SS". Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
+  - Arriba del gráfico, una fila por estación, todo alineado a la derecha (el espacio libre queda a la izquierda): nombre, flecha de dirección, ráfaga, medio (un solo "km/h" centrado arriba), temperatura en °C (último dato de `/api/estaciones`) y un cronómetro "hace 42 s" desde el último dato, que se actualiza cada segundo (la hora exacta en el title). En celular el cronómetro no se muestra. Decimales con punto, alineados a la derecha (todos con un decimal, así quedan alineados por el punto). Sin leyenda de líneas ni títulos de columnas; el eje Y no lleva unidad.
   - El área de ráfaga va del medio a la máxima del intervalo, no de la mínima a la máxima: la ráfaga ya viene calculada por la estación cada ~16 s, y su mínimo dentro de un intervalo depende del largo del intervalo y puede quedar por debajo del medio.
   - Debajo, un segundo panel con la dirección (promedio vectorial de cada intervalo) en puntitos, compartiendo el eje x; los grados crecen hacia arriba, corrido para que el corte quede en el sur: de abajo a arriba S, O, N, E, S. Las horas van entre los dos paneles.
-  - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/chalten`, `/vientos/`) tienen el script de GoatCounter.
-- `/temp/` igual que `/` (estaciones, URL `?estaciones=`, 8 h en celular, ejes y a la derecha, actualiza cada minuto) pero con dos paneles de líneas, mismo tamaño y escala propia: temperatura arriba y punto de rocío abajo, promedio por intervalo. Datos de `/api/temp/`. Fuente: `~/barimet/temp/index.html`.
+  - Pie: link "visitas" a https://barimet.goatcounter.com. Todas las páginas (`/`, `/ahora/`, `/temp/`, `/rosas/`) tienen el script de GoatCounter.
+- `/temp/` igual que `/` (estaciones, URL `?estaciones=`, 8 h en celular, eje y a la derecha, actualiza cada minuto) pero con un solo panel de líneas: temperatura y punto de rocío, las dos llenas y con el color de cada estación (el rocío queda siempre abajo), una sola escala, promedio por intervalo. Arriba, una fila por estación: nombre y altura, temperatura y rocío en °C, flecha de dirección y ráfaga en km/h (último dato de `/api/estaciones`), y el mismo cronómetro "hace 42 s". Checkbox "punto de rocío" para mostrarlo u ocultarlo (guardado en localStorage). Datos de `/api/temp/`. Fuente: `~/barimet/temp/index.html`.
 - `/ahora/` muestra una card por estación con último dato (presión relativa y absoluta; si la estación no manda la relativa, como otto, solo la absoluta)
 - Actualiza automáticamente cada 10 segundos via fetch a `/api/estaciones`
-- `/chalten` muestra estaciones de Chaltén con fetch a `/api/chalten`
-- `/vientos/` muestra cinco rosas de vientos (Varadero, Lynch, Frey, Belgrano y Fortín) en una grilla de 3 columnas
-- `~/rosadevientos/rosa_de_vientos.py <estacion>` consulta las últimas 2 horas de viento en PostgreSQL y genera `rosa_de_vientos_<estacion>.png`; usar `/home/tomi/.venv/barimet/bin/python`
-- Para regenerar todas: `for e in varadero lynch frey belgrano fortin; do /home/tomi/.venv/barimet/bin/python ~/rosadevientos/rosa_de_vientos.py $e; done` y copiar los PNG a `/var/www/barimet/vientos/`
-- `/vientos2/` redirige a `/` (antes mostraba un PNG de `~/rosadevientos/viento_tiempo.py`, ya no se usa)
+- `/rosas/` muestra una sola rosa de vientos de las últimas 2 h, de la estación elegida (botones de opción única, Moreno por defecto; de `?estaciones=` toma la primera). Puntos azules desvaneciéndose con el tiempo, rojos los últimos 5 min, verde el último, con leyenda debajo (azul y rojo) y arriba, bajo el nombre, la del punto verde: "último dato" con un cronómetro "hace 42 s" que se actualiza cada segundo y la temperatura actual (de `/api/estaciones`). Se dibuja en el navegador en SVG con datos de `/api/viento/` (solo mediciones con medio > 0 y dirección): ángulo = dirección, distancia = ráfaga, anillos cada 10 km/h o 5 nudos (selector km/h – nudos compartido con `/`). Debajo, la razón ráfaga/medio en el tiempo. Tooltip con hora, ráfaga, medio, dirección y razón. Se actualiza cada minuto.
+- `/`, `/temp/` y `/rosas/` tienen arriba a la derecha botones para pasar de una sección a otra (se mantiene `?estaciones=`)
 - Indicador online/offline (verde/rojo) según si el último dato tiene menos de 5 minutos
 - Muestra: temperatura / punto de rocío, humedad (con barra), viento / racha con flecha direccional, presión relativa y absoluta, radiación solar, UV
 
