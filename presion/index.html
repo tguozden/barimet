@@ -85,7 +85,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { max-width: 100%; overflow-x: auto; } .nav a { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
   </style>
 </head>
 <body>
@@ -95,7 +95,7 @@
       <h1>Presión</h1>
       <p>Últimas <span id="horas">24</span> horas · presión a nivel del mar en hPa · se actualiza cada minuto</p>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/" aria-current="page">Presión</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/" aria-current="page">Presión</a><a href="/rosas/">Rosas</a><a href="/lluvia/">Lluvia</a><a href="/sondeo/">Sondeo</a></nav>
   </div>
 
   <div class="viz-root">

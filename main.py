@@ -4,6 +4,7 @@ from sqlalchemy.orm import DeclarativeBase, Session
 from datetime import datetime, timedelta, timezone
 
 import math
+import time
 import logging
 import re
 import unicodedata
@@ -330,4 +331,28 @@ def presion(estacion: str, horas: float = 4):
         "t": [int(f.timestamp.timestamp()) for f in filas],
         "abs": [f.presion_abs for f in filas],
         "mar": [round(f.presion_abs + suma, 1) if f.presion_abs is not None and suma is not None else None for f in filas],
+    }
+
+@app.get("/api/lluvia/{estacion}")
+def lluvia(estacion: str, horas: float = 8, paso: int = 300):
+    """Tasa de lluvia (mm/h) de una estación, el MÁXIMO de cada intervalo de `paso` segundos (como la ráfaga), en columnas.
+    `t` es el comienzo de cada intervalo. Lee de la tabla de resumen `lluvia_5min` (máximo cada 5 min, la mantiene un
+    disparador de la base; ver lluvia_5min.sql), no de `mediciones`. Hasta 31 días."""
+    passkey, info = buscar_estacion(estacion)
+    horas = min(max(horas, 0.25), 24 * 31)
+    paso = max(300, paso - paso % 300)
+    desde = int(time.time() - horas * 3600) // 300 * 300
+    with Session(engine) as session:
+        filas = session.execute(
+            text("""SELECT b / :paso * :paso AS b, max(tasa) AS tasa FROM lluvia_5min
+                    WHERE estacion_id = :p AND b >= :desde GROUP BY 1 ORDER BY 1"""),
+            {"p": passkey, "desde": desde, "paso": paso},
+        ).all()
+    return {
+        "estacion": info["nombre"],
+        "altura": info.get("altura"),
+        "horas": horas,
+        "paso": paso,
+        "t": [int(f.b) for f in filas],
+        "tasa": [round(float(f.tasa), 2) for f in filas],
     }

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lluvia — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+    .header p { font-size: 14px; color: #888780; margin-top: 4px; }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --grid: #ecebe6;
+      --axis: #c9c7bf;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      max-width: 1050px; margin: 0 auto;
+    }
+
+    /* estaciones: los checkboxes son también la leyenda de colores */
+    .controles { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 16px; margin-bottom: 12px; }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
+    .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
+    .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
+    .chk input { accent-color: #257de0; width: 15px; height: 15px; margin: 0; cursor: pointer; }
+        .chk:has(input:not(:checked)) { color: var(--text-secondary); }
+        .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+
+    #grafico { position: relative; transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg#svg { display: block; width: 100%; outline: none; touch-action: pan-y; }
+    #grafico svg#svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .nombre { font-size: 14px; font-weight: 500; fill: var(--text-primary); }
+    .sub { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+
+    /* escala de colores: tasa de lluvia en mm/h */
+    .rangos { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
+    .rangos button { font: inherit; color: var(--text-secondary); background: none; border: 0; padding: 5px 14px; cursor: pointer; }
+    .rangos button:hover { background: #f0efea; }
+    .rangos button[aria-checked="true"] { background: var(--text-primary); color: #fff; }
+    .rangos button:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
+    .barra { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 12px; color: var(--text-secondary); }
+    .barra button { font: inherit; color: var(--text-secondary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+    .barra button[aria-pressed="true"] { background: var(--text-primary); color: #fff; border-color: var(--text-primary); }
+    .barra button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+    .escala[hidden] { display: none; }
+    .escala { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary); }
+    .escala span { display: inline-flex; align-items: center; gap: 5px; }
+    .escala i { width: 18px; height: 12px; border-radius: 2px; }
+    .escala .sd i { background: transparent; border: 1px solid var(--axis); }
+
+    .tooltip { position: absolute; top: 0; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 8px 10px; font-size: 13px; display: none; }
+    .tooltip .h { color: var(--text-secondary); margin-bottom: 4px; text-align: center; }
+    .tooltip table { border-collapse: collapse; }
+    .tooltip td { padding: 1px 0 1px 10px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tooltip td:first-child { padding-left: 0; text-align: left; color: var(--text-secondary); }
+    .tooltip td:first-child i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    .tooltip td b { font-weight: 600; }
+
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) { body { padding: 1rem; } .card { padding: 10px 8px 6px; } }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h1>Lluvia</h1>
+      <p>Tasa de precipitación en mm/h: el máximo de cada intervalo (<span id="intervalo">5 min</span>), como la ráfaga; el vaso es el máximo del período (lleno = 20 mm/h) · se actualiza cada minuto</p>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/">Rosas</a><a href="/lluvia/" aria-current="page">Lluvia</a><a href="/sondeo/">Sondeo</a></nav>
+  </div>
+
+  <div class="viz-root">
+    <div class="controles">
+      <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+      <div class="rangos" id="rangos" role="radiogroup" aria-label="Período"></div>
+    </div>
+
+    <div class="card">
+      <div class="barra"><button type="button" id="btnLeyenda" aria-pressed="false" aria-controls="escala">leyenda</button><span>(mm/h)</span></div>
+      <div class="escala" id="escala" hidden></div>
+      <div id="grafico">
+        <svg id="svg" tabindex="0" role="img" aria-label="Tasa de lluvia de las últimas 8 horas"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </div>
+
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank" style="color:#b4b2a9;text-decoration:none">visitas</a></div>
+
+  <script>
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    // períodos: cuántas horas se muestran y de cuánto es cada barra (la API da el máximo de la tasa en cada una)
+    const RANGOS = [
+      { k: '8h',  nombre: '8 h',      horas: 8,        paso: 300,   txt: '5 min' },
+      { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h' },
+      { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
+    ];
+    let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
+    const REFRESCO_MS = 60000;
+    const NS = 'http://www.w3.org/2000/svg';
+    const PRIMERA = 'moreno';
+    const SIN_LLUVIA_SENSOR = ['ckite'];   // no miden lluvia: no se ofrecen
+    const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
+    const CAPACIDAD = 20;               // mm/h que llenan el vaso
+    const SIN_LLUVIA = '#e6e5df';       // dato con 0 mm/h (si no hay dato, la franja queda vacía)
+    // escala por tramos: [hasta (mm/h, inclusive), color, etiqueta]
+    const TRAMOS = [
+      [0.5, '#bfe0f7', '≤ 0.5'], [2, '#74b6ec', '0.5–2'], [5, '#2f7fd6', '2–5'],
+      [10, '#4a3fb5', '5–10'], [20, '#9b2fa8', '10–20'], [Infinity, '#d6246e', '> 20'],
+    ];
+    const color = v => v == null ? null : v <= 0 ? SIN_LLUVIA : TRAMOS.find(t => v <= t[0])[1];
+
+    const $ = id => document.getElementById(id);
+    const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const fmtDia = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric' });
+    const fmtDiaMes = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit' });
+    const fmtFecha = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric', month: 'short' });
+    const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
+    const num = v => v == null ? '–' : v.toFixed(1);
+
+    let estaciones = [];                // [{nombre, clave}]
+    let elegidas = new Set();
+    const datos = {};                   // clave -> respuesta de /api/lluvia
+    const ultimos = {};                 // clave -> último dato de /api/estaciones (temperatura y ráfaga)
+    let series = [], vista = null, idx = null;
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    function nodo(tag, props, padre) {
+      const e = document.createElement(tag);
+      Object.assign(e, props);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+
+    // leyenda de colores
+    (() => {
+      const cont = $('escala');
+      const item = (c, txt, clase) => { const s = nodo('span', { className: clase || '' }, cont); nodo('i', {}, s).style.background = c; s.appendChild(document.createTextNode(txt)); };
+      item(SIN_LLUVIA, 'sin lluvia');
+      for (const [, c, txt] of TRAMOS) item(c, txt);
+      nodo('span', { textContent: 'mm/h' }, cont);
+      item('transparent', 'sin dato', 'sd');
+    })();
+
+    // botón "leyenda": muestra u oculta la escala de colores (se recuerda en este navegador)
+    (() => {
+      const btn = $('btnLeyenda');
+      const poner = on => { btn.setAttribute('aria-pressed', on); $('escala').hidden = !on; try { localStorage.setItem('lluvia_leyenda', on ? '1' : '0'); } catch (e) {} };
+      let on = false;
+      try { on = localStorage.getItem('lluvia_leyenda') === '1'; } catch (e) {}
+      poner(on);
+      btn.addEventListener('click', () => poner(btn.getAttribute('aria-pressed') !== 'true'));
+    })();
+
+    // ---------- estaciones y selección ----------
+    function leerURL() {
+      const lista = new URLSearchParams(location.search).get('estaciones');
+      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [];   // sin ?estaciones=: las de por defecto
+    }
+    const porDefecto = () => estaciones.map(e => e.clave).filter(c => !NO_POR_DEFECTO.includes(c));
+    function escribirURL() {
+      const claves = estaciones.filter(e => elegidas.has(e.clave)).map(e => e.clave);
+      const p = [];
+      if (!(claves.length === porDefecto().length && porDefecto().every(c => claves.includes(c)))) p.push(`estaciones=${claves.join(',')}`);
+      if (rango.k !== RANGOS[0].k) p.push(`rango=${rango.k}`);
+      history.replaceState(null, '', p.length ? `?${p.join('&')}` : location.pathname);
+    }
+
+    // selector de período (opción única)
+    function armarRangos() {
+      const cont = $('rangos');
+      for (const r of RANGOS) {
+        const b = nodo('button', { type: 'button', textContent: r.nombre }, cont);
+        b.setAttribute('role', 'radio');
+        b.dataset.k = r.k;
+        b.addEventListener('click', () => { rango = r; marcarRango(); escribirURL(); idx = null; cargar(false); });
+      }
+      marcarRango();
+    }
+    function marcarRango() {
+      for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
+      $('intervalo').textContent = rango.txt;
+    }
+
+    async function cargarEstaciones() {
+      let nombres = [];
+      try {
+        const r = await fetch('/api/estaciones');
+        const lista = await r.json();
+        nombres = lista.filter(e => e.altura != null).map(e => e.nombre).filter(n => !SIN_LLUVIA_SENSOR.includes(normalizar(n)));
+        for (const e of lista) ultimos[normalizar(e.nombre)] = e;
+      } catch (e) { nombres = ['Moreno']; }
+      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
+
+      const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
+      elegidas = new Set(pedidas.length ? pedidas : porDefecto());
+
+      const fs = $('estaciones');
+      for (const e of estaciones) {
+        const lab = nodo('label', { className: 'chk' }, fs);
+        const inp = nodo('input', { type: 'checkbox', checked: elegidas.has(e.clave) }, lab);
+        lab.appendChild(document.createTextNode(e.nombre));
+        inp.addEventListener('change', () => {
+          if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          escribirURL();
+          cargar(false);
+        });
+      }
+      armarRangos();
+      escribirURL();
+    }
+
+    // ---------- datos ----------
+    async function traer(e) {
+      const k = `${rango.k}|${e.clave}`;
+      const r = await fetch(`/api/lluvia/${encodeURIComponent(e.clave)}?horas=${rango.horas}&paso=${rango.paso}`);
+      if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
+      datos[k] = await r.json();
+      datos[k].cargado = Date.now();
+    }
+
+    async function cargar(todas) {
+      const sel = estaciones.filter(e => elegidas.has(e.clave));
+      const faltan = sel.filter(e => todas || !datos[`${rango.k}|${e.clave}`] || Date.now() - datos[`${rango.k}|${e.clave}`].cargado > REFRESCO_MS);
+      if (faltan.length) $('grafico').classList.add('cargando');
+      if (faltan.length) try { for (const e of await (await fetch('/api/estaciones')).json()) ultimos[normalizar(e.nombre)] = e; } catch (e) {}
+      const res = await Promise.allSettled(faltan.map(traer));
+      const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
+      $('error').hidden = !fallas.length;
+      $('error').textContent = fallas.length ? `No se pudieron cargar los datos (${fallas.join(', ')})` : '';
+      $('grafico').classList.remove('cargando');
+      dibujar();
+    }
+
+    // ---------- agrupado ----------
+    // La API ya devuelve el máximo de la tasa (mm/h) de cada intervalo; acá solo se ubica cada uno en su barra.
+    function agrupar(d, t0, nb) {
+      const tasa = new Array(nb).fill(null);
+      d.t.forEach((t, i) => {
+        const b = Math.round((t - t0) / rango.paso);
+        if (b >= 0 && b < nb && d.tasa[i] != null) tasa[b] = d.tasa[i];
+      });
+      return { tasa };
+    }
+
+    function ticksTiempo(t0, t1, ancho) {
+      const largo = rango.horas > 24;
+      const pasos = largo ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [1800, 3600, 7200, 10800];
+      const maxTicks = Math.max(3, Math.floor(ancho / (largo ? 60 : 70)));
+      const paso = pasos.find(p => (t1 - t0) / p <= maxTicks) || pasos[pasos.length - 1];
+      const ticks = [];
+      for (let t = Math.ceil((t0 + OFFSET) / paso) * paso - OFFSET; t <= t1; t += paso) ticks.push(t);
+      return ticks;
+    }
+    const etiquetaTick = t => rango.horas <= 24 ? fmtHora.format(t * 1000) : (rango.horas <= 7 * 24 ? fmtDia : fmtDiaMes).format(t * 1000);
+
+    // ---------- gráfico ----------
+    const FILA = 54, ETIQ = 18, FRANJA = 26;    // alto de cada estación, de su título y de su franja
+
+    function dibujar() {
+      const svg = $('svg');
+      svg.replaceChildren();
+      $('tooltip').style.display = 'none';
+      const ancho = svg.clientWidth || 800;
+      const m = { izq: 2, der: ancho < 600 ? 74 : 80, arr: 4, abj: 26 };
+      const W = ancho - m.izq - m.der;
+
+      const paso = rango.paso, t1 = Math.ceil(Date.now() / 1000 / paso) * paso, t0 = t1 - rango.horas * 3600;
+      const nb = rango.horas * 3600 / paso, bw = W / nb;
+      series = estaciones.filter(e => elegidas.has(e.clave) && datos[`${rango.k}|${e.clave}`])
+                         .map(e => ({ ...e, ...agrupar(datos[`${rango.k}|${e.clave}`], t0, nb) }));
+
+      const filas = Math.max(series.length, 1);
+      const alto = m.arr + filas * FILA + m.abj;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      const x = t => m.izq + (t - t0) / (t1 - t0) * W;
+      vista = { x, t0, t1, m, W, nb, bw, alto, paso };
+
+      const yBase = m.arr + filas * FILA - (FILA - ETIQ - FRANJA);
+      for (const t of ticksTiempo(t0, t1, W)) {
+        el('line', { x1: x(t), x2: x(t), y1: yBase, y2: yBase + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+        const xt = Math.min(Math.max(x(t), 18), ancho - 18);
+        el('text', { x: xt, y: yBase + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = etiquetaTick(t);
+      }
+
+      if (!series.length) {
+        el('text', { x: ancho / 2, y: m.arr + FILA / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = 'Elegí una o más estaciones';
+        vista.capa = null;
+        return;
+      }
+
+      const resumen = [];
+      series.forEach((s, i) => {
+        const y0 = m.arr + i * FILA, yf = y0 + ETIQ;
+        // máximo del período (como la ráfaga)
+        s.hay = s.tasa.some(v => v != null);
+        s.max = s.hay ? Math.max(...s.tasa.filter(v => v != null)) : null;
+        resumen.push(`${s.nombre}: ${s.hay ? 'máxima ' + num(s.max) + ' mm/h' : 'sin datos'}`);
+
+        const nombre = el('text', { x: m.izq, y: y0 + 13, class: 'nombre' }, svg);
+        nombre.textContent = s.nombre;
+        const u = ultimos[s.clave];
+        if (u) el('tspan', { class: 'sub', dx: 8 }, nombre).textContent =
+          `${u.temp_c == null ? '–' : num(u.temp_c)} °C · ${u.viento_racha == null ? '–' : num(u.viento_racha)} km/h`;
+
+        // vaso a la derecha: se llena en proporción a la tasa máxima del período (CAPACIDAD = lleno)
+        const bx = m.izq + W + 12, bw2 = 28, by = y0 + 2, bh = 32, id = `rec${i}`;
+        const forma = `M${bx},${by} L${bx + bw2},${by} L${bx + bw2 - 4},${by + bh} L${bx + 4},${by + bh} Z`;
+        const cp = el('clipPath', { id }, svg);
+        el('path', { d: forma }, cp);
+        const lleno = s.hay ? Math.min(1, s.max / CAPACIDAD) * bh : 0;
+        const alt = lleno > 0 ? Math.max(lleno, 2) : 0;   // un poco de lluvia siempre se ve
+        el('rect', { x: bx, y: by, width: bw2, height: bh, fill: 'var(--grid)', 'clip-path': `url(#${id})` }, svg);
+        if (alt) el('rect', { x: bx, y: by + bh - alt, width: bw2, height: alt, fill: '#2f7fd6', 'clip-path': `url(#${id})` }, svg);
+        el('path', { d: forma, fill: 'none', stroke: 'var(--text-secondary)', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }, svg);
+        el('text', { x: ancho - 2, y: by + bh / 2 + 5, 'text-anchor': 'end', class: 'nombre' }, svg).textContent = s.hay ? num(s.max) : '–';
+
+        el('rect', { x: m.izq + 0.5, y: yf + 0.5, width: W - 1, height: FRANJA - 1, fill: 'none', stroke: 'var(--grid)', 'shape-rendering': 'crispEdges' }, svg);
+        s.tasa.forEach((v, b) => {
+          if (v == null) return;
+          el('rect', { x: (m.izq + b * bw).toFixed(2), y: yf, width: (bw + 0.4).toFixed(2), height: FRANJA, fill: color(v) }, svg);
+        });
+      });
+
+      // capa de hover: una línea vertical sobre todas las franjas
+      const capa = el('g', { visibility: 'hidden' }, svg);
+      vista.cruz = el('line', { y1: m.arr, y2: yBase, stroke: 'var(--text-primary)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, capa);
+      vista.capa = capa;
+      svg.setAttribute('aria-label', `Lluvia, tasa máxima de cada intervalo, ${rango.nombre}. ${resumen.join(', ')}. Usá las flechas para recorrer los intervalos.`);
+      if (idx != null) marcar(Math.min(idx, nb - 1));
+    }
+
+    function marcar(b) {
+      if (!vista || !vista.capa) return;
+      idx = b;
+      const { m, bw, t0 } = vista;
+      const px = m.izq + (b + 0.5) * bw;
+      vista.capa.setAttribute('visibility', 'visible');
+      vista.cruz.setAttribute('x1', px); vista.cruz.setAttribute('x2', px);
+
+      const tip = $('tooltip');
+      tip.replaceChildren();
+      const ini = t0 + b * vista.paso;
+      const rangoHora = `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + vista.paso) * 1000)}`;
+      nodo('div', { className: 'h', textContent: rango.horas <= 24 ? rangoHora : `${fmtFecha.format(ini * 1000)} ${rangoHora}` }, tip);
+      const tabla = nodo('table', {}, tip);
+      for (const s of series) {
+        const v = s.tasa[b], tr = nodo('tr', {}, tabla);
+        const td0 = nodo('td', {}, tr);
+        const i = nodo('i', {}, td0);
+        i.style.background = color(v) || 'transparent';
+        if (v == null) i.style.outline = '1px solid var(--axis)';
+        td0.appendChild(document.createTextNode(s.nombre));
+        nodo('b', { textContent: v == null ? '–' : `${num(v)} mm/h` }, nodo('td', {}, tr));
+      }
+      tip.style.display = 'block';
+      const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(caja - tw, px + 14 + tw > caja ? px - 14 - tw : px + 14)) + 'px';
+      tip.style.top = (m.arr + 4) + 'px';
+    }
+
+    function ocultar() {
+      idx = null;
+      if (vista && vista.capa) vista.capa.setAttribute('visibility', 'hidden');
+      $('tooltip').style.display = 'none';
+    }
+
+    const svg = $('svg');
+    const alMover = e => {
+      if (!vista || !vista.capa) return;
+      const r = svg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (vista.m.izq + vista.W + vista.m.der) / r.width;
+      if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
+      marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((px - vista.m.izq) / vista.bw))));
+    };
+    svg.addEventListener('pointermove', alMover);
+    svg.addEventListener('pointerdown', alMover);
+    svg.addEventListener('pointerleave', ocultar);
+    svg.addEventListener('blur', ocultar);
+    svg.addEventListener('keydown', e => {
+      if (!vista || !vista.capa) return;
+      const ult = vista.nb - 1, salto = e.shiftKey ? 12 : 1;
+      let b = idx == null ? ult : idx;
+      if (e.key === 'ArrowLeft') b = Math.max(0, b - salto);
+      else if (e.key === 'ArrowRight') b = Math.min(ult, b + salto);
+      else if (e.key === 'Home') b = 0;
+      else if (e.key === 'End') b = ult;
+      else if (e.key === 'Escape') return ocultar();
+      else return;
+      e.preventDefault();
+      marcar(b);
+    });
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(dibujar, 150); });
+
+    // ---------- arranque ----------
+    cargarEstaciones().then(() => cargar(true));
+    setInterval(() => { if (!document.hidden) cargar(true); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(false); });
+  </script>
+
+  <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+  <script>
+    document.querySelectorAll('.nav a').forEach(a =>
+      a.addEventListener('click', () => { a.search = location.search; }));
+  </script>
+
+</body>
+</html>

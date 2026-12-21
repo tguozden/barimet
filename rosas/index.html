@@ -18,7 +18,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { max-width: 100%; overflow-x: auto; } .nav a { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
 
     .viz-root {
       --surface-1: #ffffff;
@@ -43,6 +43,10 @@
     .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
 
     /* selector de unidad, igual que en / (comparten localStorage) */
+    .fila-unidad { display: flex; justify-content: flex-end; margin: 6px 0 2px; }
+    .sel-abajo { position: absolute; font-size: 12px; z-index: 1; }
+    .sel-abajo[hidden] { display: none; }
+    .sel-abajo label { padding: 2px 10px; }
     .unidad { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
     .unidad label { padding: 5px 12px; cursor: pointer; user-select: none; color: var(--text-secondary); }
     .unidad input { position: absolute; opacity: 0; pointer-events: none; }
@@ -71,8 +75,8 @@
     .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
     .leyenda i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #e0dfd8; }
     .leyenda.arriba { margin: 4px 0 0; }
-    .leyenda .hace { color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-left: -2px; }
-    .leyenda .hace:not(:empty)::before, .leyenda .temp:not(:empty)::before { content: '· '; }
+    .leyenda .hace { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .leyenda .temp:not(:empty)::before { content: '· '; }
     .leyenda .temp { font-weight: 600; font-variant-numeric: tabular-nums; margin-left: -2px; }
     .error { color: #b3261e; font-size: 14px; margin-top: 8px; text-align: center; }
     .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
@@ -87,23 +91,30 @@
       <h1>Rosas de vientos</h1>
       <p>Últimas 2 horas · ráfaga y dirección de cada medición · se actualiza cada minuto</p>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/" aria-current="page">Rosas</a><a href="/sondeo/">Sondeo</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/" aria-current="page">Rosas</a><a href="/lluvia/">Lluvia</a><a href="/sondeo/">Sondeo</a></nav>
   </div>
 
   <div class="viz-root">
     <div class="controles">
       <fieldset class="estaciones" id="estaciones"><legend>Estación</legend></fieldset>
-      <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
-        <label><input type="radio" name="unidad" value="kmh">km/h</label>
-        <label><input type="radio" name="unidad" value="kt">nudos</label>
-      </div>
     </div>
 
     <div class="card">
       <div class="titulo-est" id="titulo"></div>
-      <div class="leyenda arriba"><span><i style="background: #2f9e44"></i>último dato<span class="hace" id="hace"></span><span class="temp" id="temp"></span></span></div>
+      <div class="leyenda arriba"><span><i style="background: #2f9e44"></i><span class="hace" id="hace"></span><span class="temp" id="temp"></span></span></div>
+      <div class="fila-unidad">
+        <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
+          <label><input type="radio" name="unidad" value="kmh">km/h</label>
+          <label><input type="radio" name="unidad" value="kt">nudos</label>
+        </div>
+      </div>
       <div id="grafico">
         <svg id="svg" tabindex="0" role="img" aria-label="Rosa de vientos"></svg>
+        <!-- en el lugar del rótulo del gráfico de abajo; dibujar() lo posiciona -->
+        <div class="unidad sel-abajo" id="selAbajo" role="radiogroup" aria-label="Gráfico de abajo" hidden>
+          <label><input type="radio" name="abajo" value="razon">ráfaga/medio</label>
+          <label><input type="radio" name="abajo" value="viento">intensidad</label>
+        </div>
         <div class="tooltip" id="tooltip"></div>
       </div>
       <div class="leyenda">
@@ -125,8 +136,50 @@
     const NS = 'http://www.w3.org/2000/svg';
     const PRIMERA = 'moreno';           // va primera y es la elegida por defecto
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
-    // anillo: cada cuánto va un círculo punteado
-    const UNIDADES = { kmh: { nombre: 'km/h', f: 1, anillo: 10 }, kt: { nombre: 'nudos', f: 1 / 1.852, anillo: 5 } };
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
+    // los círculos de la rosa se eligen según la ráfaga máxima: 3 o 4, con un paso redondo
+    const PASOS = [1, 2, 2.5, 5];       // × 10^k
+    function pasoAnillo(max) {
+      for (let mag = 0.1; ; mag *= 10)
+        for (const p of PASOS) if (Math.ceil(max / (p * mag) - 1e-9) <= 4) return p * mag;
+    }
+    function pasoLindo(max, n) {
+      const bruto = max / n, mag = 10 ** Math.floor(Math.log10(bruto));
+      for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= bruto) return m * mag;
+    }
+    function ticksTiempo(t0, t1, ancho) {
+      const pasos = [600, 900, 1800, 3600];
+      const paso = pasos.find(p => (t1 - t0) / p <= Math.max(3, Math.floor(ancho / 70))) || 3600;
+      const ticks = [];
+      for (let t = Math.ceil((t0 + OFFSET) / paso) * paso - OFFSET; t <= t1; t += paso) ticks.push(t);
+      return ticks;
+    }
+    // intervalos de ~2 px: medio = promedio, ráfaga = máxima, dirección = promedio vectorial (como en /)
+    function agrupar(d, t0, paso, nb, f) {
+      const s = { medio: Array(nb).fill(null), racha: Array(nb).fill(null), dir: Array(nb).fill(null) };
+      const sm = new Float64Array(nb), cm = new Uint32Array(nb), u = new Float64Array(nb), v = new Float64Array(nb);
+      d.t.forEach((t, i) => {
+        const b = Math.floor((t - t0) / paso);
+        if (b < 0 || b >= nb) return;
+        if (d.medio[i] != null) { sm[b] += d.medio[i]; cm[b]++; }
+        if (d.racha[i] != null && (s.racha[b] == null || d.racha[i] > s.racha[b])) s.racha[b] = d.racha[i];
+        if (d.dir[i] != null) {
+          const w = d.medio[i] || 0.1, a = d.dir[i] * Math.PI / 180;
+          u[b] += w * Math.sin(a); v[b] += w * Math.cos(a);
+        }
+      });
+      for (let b = 0; b < nb; b++) {
+        if (cm[b]) s.medio[b] = sm[b] / cm[b] * f;
+        if (s.racha[b] != null) s.racha[b] *= f;
+        if (u[b] || v[b]) s.dir[b] = Math.round((Math.atan2(u[b], v[b]) * 180 / Math.PI + 360) % 360);
+      }
+      const difs = d.t.slice(1).map((t, i) => t - d.t[i]).sort((a, b) => a - b);
+      s.nativo = difs[Math.floor(difs.length / 2)] || 60;
+      return s;
+    }
+    let abajo = 'razon';                // gráfico de abajo: 'razon' (ráfaga/medio) o 'viento'
+    try { if (['razon', 'viento'].includes(localStorage.getItem('rosas_abajo'))) abajo = localStorage.getItem('rosas_abajo'); } catch (e) {}
 
     const $ = id => document.getElementById(id);
     const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -211,7 +264,7 @@
         if (pedida !== elegida) return;          // se eligió otra mientras cargaba
         // solo las mediciones con viento, ráfaga y dirección (con calma no hay dirección)
         const ok = d.t.map((_, i) => i).filter(i => d.medio[i] > 0 && d.racha[i] != null && d.dir[i] != null);
-        datos = { altura: d.altura, temp, t: ok.map(i => d.t[i]), medio: ok.map(i => d.medio[i]),
+        datos = { altura: d.altura, temp, todo: { t: d.t, medio: d.medio, racha: d.racha, dir: d.dir }, t: ok.map(i => d.t[i]), medio: ok.map(i => d.medio[i]),
                   racha: ok.map(i => d.racha[i]), dir: ok.map(i => d.dir[i]) };
         $('error').hidden = true;
       } catch (e) {
@@ -230,14 +283,16 @@
       svg.replaceChildren();
       $('tooltip').style.display = 'none';
       vista = null;
+      $('selAbajo').hidden = true;
       const est = estaciones.find(e => e.clave === elegida);
       $('titulo').replaceChildren(document.createTextNode(est ? est.nombre : ''));
       if (datos && datos.altura) nodo('span', { textContent: `${datos.altura} msnm` }, $('titulo'));
 
       // rosa arriba, razón ráfaga/medio abajo; coordenadas fijas, el SVG se escala al ancho
       const ancho = 520, R = 220, cx = ancho / 2, cy = R + 24;
-      const arribaRazon = cy + R + 42, Hr = 70, alto = arribaRazon + Hr + 8;
-      const izq = 30, der = ancho - 10;
+      const arribaRazon = cy + R + 52, Hr = 70, Hv = 90, entre = 26, Hd = 80;
+      const alto = arribaRazon + (abajo === 'viento' ? Hv + entre + Hd : Hr) + 8;
+      const izq = abajo === 'viento' ? 10 : 30, der = abajo === 'viento' ? ancho - 34 : ancho - 10;
       svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
 
       const u = UNIDADES[unidad];
@@ -254,7 +309,8 @@
       }
 
       const racha = datos.racha.map(v => v * u.f), medio = datos.medio.map(v => v * u.f);
-      const tope = Math.max(u.anillo, Math.ceil(Math.max(...racha) / u.anillo) * u.anillo);
+      const paso = pasoAnillo(Math.max(...racha));
+      const tope = Math.max(paso, Math.ceil(Math.max(...racha) / paso - 1e-9) * paso);
       const k = R / (tope * 1.06);                 // px por unidad de velocidad
       // ángulo = de dónde viene el viento (0 = norte, horario); distancia = ráfaga
       const pos = i => {
@@ -265,9 +321,10 @@
       // ejes, anillos y puntos cardinales
       el('line', { x1: cx - tope * k, x2: cx + tope * k, y1: cy, y2: cy, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
       el('line', { x1: cx, x2: cx, y1: cy - tope * k, y2: cy + tope * k, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
-      for (let r = u.anillo; r <= tope + 1e-9; r += u.anillo) {
+      for (let r = paso; r <= tope + 1e-9; r += paso) {
         el('circle', { cx, cy, r: r * k, fill: 'none', stroke: '#b8b8b8', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg);
-        el('text', { x: cx + 4, y: cy + r * k - 4, class: 'tick' }, svg).textContent = r === tope ? `${r} ${u.nombre}` : r;
+        // el número va sobre el eje del este, pegado por dentro al círculo
+        el('text', { x: cx + r * k - 3, y: cy - 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = +r.toFixed(2);
       }
       for (const [c, dx, dy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['O', -1, 0]])
         el('text', { x: cx + dx * (tope * k + 12), y: cy + dy * (tope * k + 12) + 4, 'text-anchor': 'middle', class: 'cardinal' }, svg).textContent = c;
@@ -288,27 +345,82 @@
       const [xu, yu] = pos(n - 1);
       el('circle', { cx: xu, cy: yu, r: 8, fill: 'var(--ultimo)', stroke: '#fff', 'stroke-width': 2 }, g);
 
-      // razón ráfaga / medio en el tiempo, con grilla cada 0.5
       const raz = datos.racha.map((v, i) => v / datos.medio[i]);
-      const lo = Math.floor(Math.min(...raz) * 2) / 2;
-      const hi = Math.max(lo + 0.5, Math.ceil(Math.max(...raz) * 2) / 2);
-      const xr = t => izq + (t - t0) / span * (der - izq);
-      const yr = v => arribaRazon + Hr - (v - lo) / (hi - lo) * Hr;
-      for (let v = lo; v <= hi + 1e-9; v += 0.5) {
-        const yy = Math.round(yr(v)) + 0.5;
-        el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-        if (v === lo || v + 0.5 > hi + 1e-9) el('text', { x: izq - 6, y: yr(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
+      // el selector del gráfico de abajo ocupa el lugar del rótulo (en % del SVG, que se escala al ancho)
+      const sel = $('selAbajo');
+      sel.hidden = false;
+      sel.style.left = (izq / ancho * 100) + '%';
+      sel.style.top = ((arribaRazon - 28) / alto * 100) + '%';
+      let xr, tIni = t0, tFin = tN, yCruz1 = arribaRazon, yCruz2;
+      if (abajo === 'razon') {
+        // razón ráfaga / medio en el tiempo, con grilla cada 0.5
+        const lo = Math.floor(Math.min(...raz) * 2) / 2;
+        const hi = Math.max(lo + 0.5, Math.ceil(Math.max(...raz) * 2) / 2);
+        xr = t => izq + (t - t0) / span * (der - izq);
+        const yr = v => arribaRazon + Hr - (v - lo) / (hi - lo) * Hr;
+        for (let v = lo; v <= hi + 1e-9; v += 0.5) {
+          const yy = Math.round(yr(v)) + 0.5;
+          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          if (v === lo || v + 0.5 > hi + 1e-9) el('text', { x: izq - 6, y: yr(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
+        }
+        el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(t0 * 1000)} – ${fmtHora.format(tN * 1000)}`;
+        // la línea se corta donde faltan datos (más de 3 veces el paso habitual, mínimo 2 min), como en /
+        const difs = datos.t.slice(1).map((t, i) => t - datos.t[i]).sort((p, q) => p - q);
+        const hueco = Math.max(3 * (difs[Math.floor(difs.length / 2)] || 60), 120);
+        el('path', { d: raz.map((v, i) => (i && datos.t[i] - datos.t[i - 1] <= hueco ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1)).join(''),
+                     fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
+        yCruz2 = arribaRazon + Hr;
+      } else {
+        // igual que en /: viento medio y ráfaga (área) arriba, dirección (puntos) abajo, las últimas 2 horas
+        tFin = Date.now() / 1000; tIni = tFin - HORAS * 3600;
+        const Wp = der - izq, pasoT = Math.ceil((tFin - tIni) / (Wp / 2)), nb = Math.ceil((tFin - tIni) / pasoT);
+        const g2 = agrupar(datos.todo, tIni, pasoT, nb, u.f);
+        const vmax = Math.max(u.nombre === 'nudos' ? 5 : 10, ...g2.racha.concat(g2.medio).filter(v => v != null));
+        const pY = pasoLindo(vmax, 3), ymax = Math.ceil(vmax / pY - 1e-9) * pY;
+        xr = t => izq + (t - tIni) / (tFin - tIni) * Wp;
+        const yv = v => arribaRazon + Hv - v / ymax * Hv;
+        const yd0 = arribaRazon + Hv + entre;
+        // los grados crecen hacia arriba: de abajo a arriba S, O, N, E, S
+        const yd = gr => yd0 + Hd - ((gr - 180) % 360 + 360) % 360 / 360 * Hd;
+        const tb = bb => tIni + (bb + 0.5) * pasoT;
+        const etiq = der + 6;
+        ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
+          const yy = yd0 + i / 4 * Hd;
+          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          el('text', { x: etiq, y: yy + 4, class: 'tick' }, svg).textContent = c;
+        });
+        for (let v = 0; v <= ymax + 1e-9; v += pY) {
+          const yy = Math.round(yv(v)) + 0.5;
+          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          el('text', { x: etiq, y: yv(v) + 4, class: 'tick' }, svg).textContent = String(+v.toFixed(2));
+        }
+        for (const t of ticksTiempo(tIni, tFin, Wp)) {
+          el('line', { x1: xr(t), x2: xr(t), y1: arribaRazon + Hv, y2: arribaRazon + Hv + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          el('line', { x1: xr(t), x2: xr(t), y1: yd0 - 4, y2: yd0, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          el('text', { x: Math.min(Math.max(xr(t), 18), ancho - 18), y: arribaRazon + Hv + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
+        }
+        // área entre el medio y la ráfaga, cortada donde faltan datos
+        const hueco = Math.max(3 * pasoT, 3 * g2.nativo, 120);
+        const tramos = []; let tramo = null, antes = null;
+        g2.racha.forEach((v, bb) => {
+          if (v == null || g2.medio[bb] == null) return;
+          const t = tb(bb);
+          if (!tramo || t - antes > hueco) tramos.push(tramo = []);
+          tramo.push(bb); antes = t;
+        });
+        const P = (bb, v) => xr(tb(bb)).toFixed(1) + ',' + yv(v).toFixed(1);
+        el('path', { d: tramos.map(bs => 'M' + bs.map(bb => P(bb, g2.racha[bb])).join('L') + 'L' + bs.slice().reverse().map(bb => P(bb, g2.medio[bb])).join('L') + 'Z').join(''),
+                     fill: 'var(--pasado)', 'fill-opacity': 0.35, stroke: 'var(--pasado)', 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
+        const gd = el('g', { fill: 'var(--pasado)' }, svg);
+        g2.dir.forEach((gr, bb) => { if (gr != null) el('circle', { cx: xr(tb(bb)).toFixed(1), cy: yd(gr).toFixed(1), r: 1.5 }, gd); });
+        yCruz2 = yd0 + Hd;
       }
-      el('text', { x: izq, y: arribaRazon - 8, class: 'tick' }, svg).textContent = 'ráfaga / medio';
-      el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(t0 * 1000)} – ${fmtHora.format(tN * 1000)}`;
-      el('path', { d: raz.map((v, i) => (i ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1)).join(''),
-                   fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
 
       // capa de hover: anillo sobre el punto y línea vertical en la razón
       const capa = el('g', { visibility: 'hidden' }, svg);
       const anillo = el('circle', { r: 9, fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2 }, capa);
-      const cruz = el('line', { y1: arribaRazon, y2: arribaRazon + Hr, stroke: 'var(--text-secondary)', 'stroke-width': 1 }, capa);
-      vista = { n, pos, xr, raz, racha, medio, capa, anillo, cruz, arribaRazon, izq, der, ancho, t0, span };
+      const cruz = el('line', { y1: yCruz1, y2: yCruz2, stroke: 'var(--text-secondary)', 'stroke-width': 1 }, capa);
+      vista = { n, pos, xr, raz, racha, medio, capa, anillo, cruz, arribaRazon, izq, der, ancho, t0: tIni, span: tFin - tIni };
 
       svg.setAttribute('aria-label', `Rosa de vientos de ${est.nombre}, últimas ${HORAS} horas. Último dato: ráfaga ${num(racha[n - 1])} ${u.nombre} del ${cardinal(datos.dir[n - 1])}. Usá las flechas para recorrer las mediciones.`);
       if (idx != null) marcar(Math.min(idx, n - 1));
@@ -385,6 +497,10 @@
       marcar(i);
     });
 
+    for (const inp of document.querySelectorAll('input[name="abajo"]')) {
+      inp.checked = inp.value === abajo;
+      inp.addEventListener('change', () => { abajo = inp.value; try { localStorage.setItem('rosas_abajo', abajo); } catch (e) {} dibujar(); });
+    }
     for (const inp of document.querySelectorAll('input[name="unidad"]')) {
       inp.checked = inp.value === unidad;
       inp.addEventListener('change', () => { unidad = inp.value; localStorage.setItem('unidad', unidad); dibujar(); });

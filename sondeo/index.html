@@ -18,7 +18,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { max-width: 100%; overflow-x: auto; } .nav a { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
 
     .viz-root {
       --surface-1: #ffffff;
@@ -65,7 +65,7 @@
       <h1>Sondeo</h1>
       <p>Último dato de cada estación · temperatura y punto de rocío según la altura · se actualiza cada minuto</p>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/">Rosas</a><a href="/sondeo/" aria-current="page">Sondeo</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/">Rosas</a><a href="/lluvia/">Lluvia</a><a href="/sondeo/" aria-current="page">Sondeo</a></nav>
   </div>
 
   <div class="viz-root">
@@ -89,9 +89,14 @@
   <script>
     const REFRESCO_MS = 60000;
     const VIEJO_S = 30 * 60;            // las estaciones sin datos en media hora no se grafican
-    const EXCLUIDAS = ['piltri'];       // Piltri está en El Bolsón, otro valle
+    // Piltri está en El Bolsón, otro valle
+    const EXCLUIDAS = ['piltri'];
+    // De los grupos de estaciones a la misma altura (Varadero, Moreno y ckite a 780 m; Belgrano y Fortín a 860–880 m)
+    // solo Varadero y Belgrano llevan barba en la columna; las otras se grafican como puntos, algo transparentes
+    const SIN_BARBA = ['moreno', 'ckite', 'fortín'];
+    const ALFA_EXTRA = 0.8;
     // estaciones cuyos puntos se unen en un perfil (una de cada altura), de abajo hacia arriba
-    const PERFIL = ['moreno', 'belgrano', 'otto', 'frey', 'lynch'];
+    const PERFIL = ['varadero', 'belgrano', 'otto', 'frey', 'lynch'];
     const ADIABATICA = 9.8;             // °C por km
     const NS = 'http://www.w3.org/2000/svg';
     const $ = id => document.getElementById(id);
@@ -186,36 +191,41 @@
         return;
       }
 
-      // escalas: altura (cada 200 m) y temperatura
+      // escalas: el eje de altura va ajustado a las estaciones (de a 100 m);
+      // la temperatura tiene una línea suave cada 2 °C y rótulos en pasos redondos (múltiplos de 2, para que coincidan)
       const alts = vivas.map(e => e.altura);
-      const zPaso = chico && Math.max(...alts) - Math.min(...alts) > 1000 ? 400 : 200;
-      const zlo = Math.floor((Math.min(...alts) - 120) / zPaso) * zPaso;
-      const zhi = Math.ceil((Math.max(...alts) + 120) / zPaso) * zPaso;
+      const zlo = Math.floor((Math.min(...alts) - 120) / 100) * 100;
+      const zhi = Math.ceil((Math.max(...alts) + 120) / 100) * 100;
       const temps = vivas.flatMap(e => [e.temp_c, e.rocio]).filter(v => v != null);
-      const tPaso = pasoLindo(Math.max(6, Math.max(...temps) - Math.min(...temps) + 4), chico ? 4 : 7);
+      const brutoT = Math.max(6, Math.max(...temps) - Math.min(...temps) + 4) / (chico ? 4 : 7);
+      const tPaso = [2, 4, 10, 20].find(p => p >= brutoT) || 20;     // múltiplos de 2: coinciden con las líneas
       const tlo = Math.floor((Math.min(...temps) - 1) / tPaso) * tPaso;
       const thi = Math.ceil((Math.max(...temps) + 1) / tPaso) * tPaso;
       const x = v => m.izq + (v - tlo) / (thi - tlo) * W;
       const y = z => m.arr + H - (z - zlo) / (zhi - zlo) * H;
 
       // grilla y ejes
-      for (let z = zlo; z <= zhi; z += zPaso) {
+      // líneas horizontales solo a la altura de las estaciones de PERFIL (Varadero, Belgrano, Otto, Frey, Lynch)
+      const alturasPerfil = [...new Set(estaciones.filter(e => PERFIL.includes(e.nombre.toLowerCase()) && e.altura != null).map(e => e.altura))]
+        .filter(z => z >= zlo && z <= zhi).sort((a, b) => a - b);
+      for (const z of alturasPerfil) {
         const yy = Math.round(y(z)) + 0.5;
         el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: 'var(--grid)', 'shape-rendering': 'crispEdges' }, svg);
         el('text', { x: m.izq - 6, y: y(z) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = z;
       }
       el('text', { x: m.izq - 6, y: m.arr - 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = 'msnm';
-      for (let v = tlo; v <= thi + 1e-9; v += tPaso) {
+      for (let v = tlo; v <= thi + 1e-9; v += 2) {
         const xx = Math.round(x(v)) + 0.5;
-        el('line', { x1: xx, x2: xx, y1: m.arr, y2: m.arr + H, stroke: Math.abs(v) < 1e-9 ? 'var(--axis)' : 'var(--grid)', 'shape-rendering': 'crispEdges' }, svg);
-        el('text', { x: x(v), y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = +v.toFixed(1);
+        const rotulo = Math.abs(v / tPaso - Math.round(v / tPaso)) < 1e-9;      // cada tPaso: línea normal y número
+        el('line', { x1: xx, x2: xx, y1: m.arr, y2: m.arr + H, stroke: Math.abs(v) < 1e-9 ? 'var(--axis)' : 'var(--grid)', 'stroke-opacity': rotulo ? 1 : 0.5, 'shape-rendering': 'crispEdges' }, svg);
+        if (rotulo) el('text', { x: x(v), y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = +v.toFixed(1);
       }
       el('text', { x: m.izq + W, y: m.arr + H + 18, 'text-anchor': 'start', dx: 6, class: 'tick' }, svg).textContent = '°C';
 
       // adiabáticas secas: T baja 9.8 °C por km, una cada dos líneas de grilla
       const clip = el('clipPath', { id: 'area' }, el('defs', {}, svg));
       el('rect', { x: m.izq, y: m.arr, width: W, height: H }, clip);
-      const ga = el('g', { 'clip-path': 'url(#area)', stroke: 'var(--adiabatica)', 'stroke-width': 1.2 }, svg);
+      const ga = el('g', { 'clip-path': 'url(#area)', stroke: 'var(--adiabatica)', 'stroke-width': 1.2, 'stroke-opacity': 0.45 }, svg);
       const caida = ADIABATICA * (zhi - zlo) / 1000;
       for (let c = tlo; c <= thi + caida + 1e-9; c += 2 * tPaso)
         el('line', { x1: x(c), y1: y(zlo), x2: x(c - caida), y2: y(zhi) }, ga);
@@ -224,19 +234,20 @@
       const perfil = vivas.filter(e => PERFIL.includes(e.nombre.toLowerCase())).sort((a, b) => a.altura - b.altura);
       for (const [k, color] of [['temp_c', 'var(--temp)'], ['rocio', 'var(--rocio)']]) {
         const d = perfil.filter(e => e[k] != null).map((e, i) => (i ? 'L' : 'M') + x(e[k]).toFixed(1) + ',' + y(e.altura).toFixed(1)).join('');
-        if (d) el('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-opacity': 0.4, 'stroke-linejoin': 'round' }, svg);
+        if (d) el('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-opacity': 0.4, 'stroke-linejoin': 'round' }, svg);
       }
       // cada estación: un punto de rocío y uno de temperatura
-      for (const e of vivas) {
-        const yy = y(e.altura);
-        if (e.rocio != null) el('circle', { cx: x(e.rocio), cy: yy, r: 5, fill: 'var(--rocio)', stroke: '#fff', 'stroke-width': 1.5 }, svg)
+      const extra = e => SIN_BARBA.includes(e.nombre.toLowerCase());
+      for (const e of [...vivas].sort((a, b) => extra(b) - extra(a))) {      // las extra primero: quedan debajo
+        const yy = y(e.altura), op = extra(e) ? ALFA_EXTRA : 1;
+        if (e.rocio != null) el('circle', { cx: x(e.rocio), cy: yy, r: 5, fill: 'var(--rocio)', stroke: '#fff', 'stroke-width': 1.5, opacity: op }, svg)
           .appendChild(document.createElementNS(NS, 'title')).textContent = `${e.nombre}: rocío ${num(e.rocio)} °C`;
-        el('circle', { cx: x(e.temp_c), cy: yy, r: 5, fill: 'var(--temp)', stroke: '#fff', 'stroke-width': 1.5 }, svg)
+        el('circle', { cx: x(e.temp_c), cy: yy, r: 5, fill: 'var(--temp)', stroke: '#fff', 'stroke-width': 1.5, opacity: op }, svg)
           .appendChild(document.createElementNS(NS, 'title')).textContent = `${e.nombre}: temperatura ${num(e.temp_c)} °C`;
       }
 
-      // columna: cada estación a su altura; si se pisan, se separan y una guía marca la altura real
-      const orden = [...vivas].sort((a, b) => b.altura - a.altura || a.nombre.localeCompare(b.nombre));
+      // columna: cada estación a su altura; si se pisan, se separan
+      const orden = vivas.filter(e => !SIN_BARBA.includes(e.nombre.toLowerCase())).sort((a, b) => b.altura - a.altura || a.nombre.localeCompare(b.nombre));
       const pos = orden.map(e => y(e.altura));
       const arriba = m.arr + fila / 2 - 8, abajo = m.arr + H - fila / 2 + 8;
       for (let i = 0; i < pos.length; i++) pos[i] = Math.max(pos[i], arriba, i ? pos[i - 1] + fila : -Infinity);
@@ -244,12 +255,10 @@
 
       const L = chico ? 20 : 26, bx = colX + L + 4, tx = bx + L + (chico ? 6 : 10);
       orden.forEach((e, i) => {
-        const y0 = y(e.altura), yl = pos[i];
-        el('path', { d: `M${m.izq + W},${y0} L${m.izq + W + sepCol * 0.35},${y0} L${colX},${yl}`, fill: 'none', stroke: 'var(--axis)', 'stroke-width': 1, 'stroke-dasharray': '2 2' }, svg);
+        const yl = pos[i];
         barba(svg, bx, yl, e.viento_dir, (e.viento_vel || 0) / 1.852, L);
         const t1 = el('text', { x: tx, y: yl + 4, class: 'nombre' }, svg);
-        t1.textContent = e.nombre + ' ';
-        el('tspan', { class: 'alt' }, t1).textContent = `${e.altura} m`;
+        t1.textContent = e.nombre;
       });
 
       svg.setAttribute('aria-label', 'Sondeo con el último dato de cada estación: ' + orden.map(e =>

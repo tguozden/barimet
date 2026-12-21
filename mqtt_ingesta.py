@@ -85,6 +85,23 @@ def fuera_de_rango(m):
     return None
 
 
+VENTANA_LLUVIA = 600      # s: la tasa de lluvia calculada es lo que subió el acumulado en los últimos 10 min
+subidas = {}              # estacion_id -> (último acumulado del día, hora, [(hora, mm que subió)])
+
+def tasa_calculada(estacion_id, ahora, dia_mm):
+    """Tasa de lluvia (mm/h) para las estaciones que no la mandan (Piltri): seis veces los mm que subió
+    el acumulado del día en los últimos 10 min. La baja de medianoche y los saltos de más de 10 mm entre
+    dos mensajes (mensajes rotos) no cuentan. Al reiniciar el servicio empieza en 0.
+    El mismo cálculo, en SQL, se usó para completar la historia de bolson (2026-12-21)."""
+    previo, t_previo, lista = subidas.get(estacion_id, (None, None, []))
+    subio = 0.0
+    if previo is not None and 0 < dia_mm - previo < 10 and (ahora - t_previo).total_seconds() < 1800:
+        subio = dia_mm - previo
+    lista = [(t, mm) for t, mm in lista + [(ahora, subio)] if (ahora - t).total_seconds() < VENTANA_LLUVIA]
+    subidas[estacion_id] = (dia_mm, ahora, lista)
+    return round(sum(mm for _, mm in lista) * 3600 / VENTANA_LLUVIA, 2)
+
+
 def medicion_json(estacion_id, clave_bateria, datos):
     """Estaciones JSON: t temp °F, h humedad (si no viene, se calcula con d, punto de rocío °F),
     ih humedad dentro de la caja, w viento mph, wg ráfaga mph, wd dirección, b presión absoluta
@@ -94,9 +111,14 @@ def medicion_json(estacion_id, clave_bateria, datos):
     humedad = valor(datos, "h", entero)
     if humedad is None:
         humedad = humedad_de_rocio(t, valor(datos, "d", f_a_c))
+    ahora = datetime.now(timezone.utc)
+    dia = valor(datos, "dr", in_a_mm)
+    tasa = valor(datos, "r", in_a_mm)
+    if tasa is None and dia is not None:
+        tasa = tasa_calculada(estacion_id, ahora, dia)
     return Medicion(
         estacion_id      = estacion_id,
-        timestamp        = datetime.now(timezone.utc),
+        timestamp        = ahora,
         temp_c           = t,
         humedad          = humedad,
         humedad_interior = valor(datos, "ih", entero),
@@ -104,8 +126,8 @@ def medicion_json(estacion_id, clave_bateria, datos):
         viento_racha     = valor(datos, "wg", mph_a_kmh),
         viento_dir       = valor(datos, "wd", entero),
         presion_abs      = valor(datos, "b", inhg_a_hpa),
-        lluvia_rate      = valor(datos, "r", in_a_mm),
-        lluvia_dia       = valor(datos, "dr", in_a_mm),
+        lluvia_rate      = tasa,
+        lluvia_dia       = dia,
         radiacion_solar  = valor(datos, "s"),
         uv               = valor(datos, "U", entero),
         vin              = valor(datos, clave_bateria, bateria),
