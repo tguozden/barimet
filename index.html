@@ -50,10 +50,9 @@
     .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
 
     /* último dato de cada estación tildada */
-    .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
+    .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
     .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; justify-self: end; }
     .ahora .nom i { width: 14px; height: 3px; border-radius: 2px; }
-    .ahora .cab { font-size: 12px; color: var(--text-secondary); text-align: center; grid-column: span 2; }
     /* todos los valores tienen un decimal: alineados a la derecha quedan alineados por el punto */
     .ahora .v small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
     .ahora .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; justify-self: end; }
@@ -90,7 +89,7 @@
       .footer { grid-template-columns: 1fr; }
       .footer > a { grid-column: 1; justify-self: center; }
       body { padding: 1rem; }
-      .ahora { grid-template-columns: 1fr auto auto auto auto; gap: 4px 12px; }
+      .ahora { grid-template-columns: 1fr auto auto auto; gap: 4px 12px; }
       .ahora .est { display: none; }
       .ahora .v { font-size: 17px; }
       .card { padding: 10px 8px 6px; }
@@ -146,21 +145,25 @@
   <script>
     const ZONA = 'America/Argentina/Buenos_Aires';
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
-    // períodos: 4 h con cada medición; los largos, con un valor por intervalo de `paso` segundos (lo calcula la API)
+    // períodos: 2 h con cada medición; los largos, con un valor por intervalo de `paso` segundos (lo calcula la API)
     const RANGOS = [
-      { k: '4h',  nombre: '4 h',      horas: 4,       paso: 0,    refresco: 60000 },
+      { k: '2h',  nombre: '2 h',      horas: 2,       paso: 0,    refresco: 60000 },
       { k: '7d',  nombre: '1 semana', horas: 7 * 24,  paso: 1800, refresco: 600000 },
       { k: '30d', nombre: '30 días',  horas: 30 * 24, paso: 3600, refresco: 600000 },
     ];
     let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
-    // 30 días: un valor por día, los 30 días completos hasta ayer (hoy, a medias, daría una máxima falsa)
+    // 30 días: un valor por día, los últimos 30 con hoy, que va con lo medido hasta ahora
     const porDia = () => rango.k === '30d';
-    const HORAS_DIA = 18;               // horas con datos que necesita un día para contar
+    const HORAS_DIA = 18;               // horas con datos que necesita un día para contar (hoy, el último, no las necesita)
     function ventana() {
       const ahora = Date.now() / 1000;
-      if (!porDia()) return { t0: ahora - rango.horas * 3600, t1: ahora };
+      if (!porDia()) {
+        // en 1 semana, hasta el final del intervalo en curso: la API le pone la hora de su mitad, que puede ser posterior a ahora
+        const t1 = rango.paso ? Math.ceil(ahora / rango.paso) * rango.paso : ahora;
+        return { t0: t1 - rango.horas * 3600, t1 };
+      }
       const hoy = Math.floor((ahora + OFFSET) / 86400) * 86400 - OFFSET;      // medianoche local
-      return { t0: hoy - 30 * 86400, t1: hoy };
+      return { t0: hoy - 29 * 86400, t1: hoy + 86400 };
     }
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
@@ -298,7 +301,10 @@
     async function cargar(todas) {
       const sel = estaciones.filter(e => elegidas.has(e.clave));
       const edad = e => datos[claveDatos(e)] ? Date.now() - datos[claveDatos(e)].cargado : Infinity;
-      const faltan = sel.filter(e => (todas && !rango.paso) || edad(e) > rango.refresco);
+      // también se piden de nuevo si empezó otro intervalo desde la última carga
+      const nInt = ms => Math.floor(ms / 1000 / rango.paso);
+      const viejo = e => edad(e) > rango.refresco || (rango.paso && nInt(datos[claveDatos(e)].cargado) !== nInt(Date.now()));
+      const faltan = sel.filter(e => (todas && !rango.paso) || viejo(e));
       if (faltan.length) $('grafico').classList.add('cargando');
       const res = await Promise.allSettled([...faltan.map(traer), traerUltimos()]);
       const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
@@ -314,11 +320,6 @@
       cont.replaceChildren();
       const sel = estaciones.filter(e => elegidas.has(e.clave) && ultimos[e.clave]);
       if (!sel.length) return;
-      // encabezado: km/h centrado sobre ráfaga y medio
-      nodo('div', {}, cont); nodo('div', {}, cont);
-      nodo('div', { className: 'cab', textContent: UNIDADES[unidad].nombre }, cont);
-      nodo('div', { className: 'cab', textContent: 'temp.' }, cont).style.gridColumn = 'auto';
-      nodo('div', { className: 'est' }, cont);
       for (const e of sel) {
         const w = ultimos[e.clave], g = w.viento_dir, t = new Date(w.timestamp).getTime() / 1000;
         const nom = nodo('div', { className: 'nom' }, cont);
@@ -332,7 +333,6 @@
           f.style.transform = `rotate(${g}deg)`;
         } else cd.textContent = '–';
         nodo('div', { className: 'v', textContent: num(conv(w.viento_racha)), title: 'ráfaga' }, cont);
-        nodo('div', { className: 'v', textContent: num(conv(w.viento_vel)), title: 'medio' }, cont);
         const temp = w.temp_c;
         const ct = nodo('div', { className: 'v', textContent: num(temp), title: 'temperatura' }, cont);
         if (temp != null) nodo('small', { textContent: ' °C' }, ct);
@@ -372,7 +372,7 @@
         }
       });
       for (let b = 0; b < nb; b++) {
-        if (porDia() && cm[b] < HORAS_DIA) { s.racha[b] = null; continue; }      // día incompleto
+        if (porDia() && b < nb - 1 && cm[b] < HORAS_DIA) { s.racha[b] = null; continue; }      // día incompleto
         if (cm[b]) s.medio[b] = conv(sm[b] / cm[b]);
         if (s.racha[b] != null) s.racha[b] = conv(s.racha[b]);
         if (u[b] || v[b]) s.dir[b] = Math.round((Math.atan2(u[b], v[b]) * 180 / Math.PI + 360) % 360);
@@ -451,7 +451,7 @@
         el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         el('line', { x1: x(t), x2: x(t), y1: yd0 - 4, y2: yd0, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         const xt = Math.min(Math.max(x(t), 18), ancho - 18);   // media etiqueta HH:MM ≈ 17 px
-        el('text', { x: xt, y: m.arr + H + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '4h' ? fmtHora : rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
+        el('text', { x: xt, y: m.arr + H + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '2h' ? fmtHora : rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
       }
 
       const vacio = texto => {

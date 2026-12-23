@@ -269,7 +269,10 @@
     async function cargar(todas) {
       const sel = estaciones.filter(e => elegidas.has(e.clave));
       const edad = e => datos[claveDatos(e)] ? Date.now() - datos[claveDatos(e)].cargado : Infinity;
-      const faltan = sel.filter(e => (todas && !rango.paso) || edad(e) > rango.refresco);
+      // también se piden de nuevo si empezó otro intervalo desde la última carga
+      const nInt = ms => Math.floor(ms / 1000 / rango.paso);
+      const viejo = e => edad(e) > rango.refresco || (rango.paso && nInt(datos[claveDatos(e)].cargado) !== nInt(Date.now()));
+      const faltan = sel.filter(e => (todas && !rango.paso) || viejo(e));
       if (faltan.length) $('grafico').classList.add('cargando');
       const res = await Promise.allSettled([...faltan.map(traer), traerUltimos()]);
       const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
@@ -368,7 +371,9 @@
       const H = alto - m.arr - m.abj;
       const ver = visibles();
 
-      const t1 = Date.now() / 1000, t0 = t1 - rango.horas * 3600;
+      // en los períodos largos, hasta el final del intervalo en curso: la API le pone la hora de su mitad, que puede ser posterior a ahora
+      const ahora = Date.now() / 1000;
+      const t1 = rango.paso ? Math.ceil(ahora / rango.paso) * rango.paso : ahora, t0 = t1 - rango.horas * 3600;
       // intervalos de ~2 px; en los períodos largos, de 1 px y no menos que el de la API
       const paso = rango.paso ? Math.max(rango.paso, Math.ceil((t1 - t0) / W)) : Math.ceil((t1 - t0) / (W / 2));
       const nb = Math.ceil((t1 - t0) / paso);

@@ -49,7 +49,6 @@
     .ahora { display: grid; grid-template-columns: 1fr auto auto auto auto auto; gap: 4px 22px; align-items: baseline; margin-bottom: 12px; font-size: 14px; }
     .ahora .nom { display: flex; align-items: center; gap: 7px; font-weight: 500; justify-self: end; }
     .ahora .nom i { width: 14px; height: 3px; border-radius: 2px; }
-    .ahora .cab { font-size: 12px; color: var(--text-secondary); justify-self: end; }
     /* todos los valores tienen un decimal: alineados a la derecha quedan alineados por el punto */
     .ahora .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; justify-self: end; }
     .ahora .nom small, .ahora .v small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
@@ -144,14 +143,18 @@
       { k: '30d', nombre: '30 días',  horas: 30 * 24, paso: 3600, refresco: 600000 },
     ];
     let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
-    // 30 días: un valor por día, los 30 días completos hasta ayer (hoy, a medias, daría una máxima falsa)
+    // 30 días: un valor por día, los últimos 30 con hoy, que va con lo medido hasta ahora
     const porDia = () => rango.k === '30d';
-    const HORAS_DIA = 18;               // horas con datos que necesita un día para contar
+    const HORAS_DIA = 18;               // horas con datos que necesita un día para contar (hoy, el último, no las necesita)
     function ventana() {
       const ahora = Date.now() / 1000;
-      if (!porDia()) return { t0: ahora - rango.horas * 3600, t1: ahora };
+      if (!porDia()) {
+        // en 1 semana, hasta el final del intervalo en curso: la API le pone la hora de su mitad, que puede ser posterior a ahora
+        const t1 = rango.paso ? Math.ceil(ahora / rango.paso) * rango.paso : ahora;
+        return { t0: t1 - rango.horas * 3600, t1 };
+      }
       const hoy = Math.floor((ahora + OFFSET) / 86400) * 86400 - OFFSET;      // medianoche local
-      return { t0: hoy - 30 * 86400, t1: hoy };
+      return { t0: hoy - 29 * 86400, t1: hoy + 86400 };
     }
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
@@ -289,7 +292,10 @@
     async function cargar(todas) {
       const sel = estaciones.filter(e => elegidas.has(e.clave));
       const edad = e => datos[claveDatos(e)] ? Date.now() - datos[claveDatos(e)].cargado : Infinity;
-      const faltan = sel.filter(e => (todas && !rango.paso) || edad(e) > rango.refresco);
+      // también se piden de nuevo si empezó otro intervalo desde la última carga
+      const nInt = ms => Math.floor(ms / 1000 / rango.paso);
+      const viejo = e => edad(e) > rango.refresco || (rango.paso && nInt(datos[claveDatos(e)].cargado) !== nInt(Date.now()));
+      const faltan = sel.filter(e => (todas && !rango.paso) || viejo(e));
       if (faltan.length) $('grafico').classList.add('cargando');
       const res = await Promise.allSettled([...faltan.map(traer), traerUltimos()]);
       const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
@@ -305,11 +311,6 @@
       cont.replaceChildren();
       const sel = estaciones.filter(e => elegidas.has(e.clave) && ultimos[e.clave]);
       if (!sel.length) return;
-      nodo('div', {}, cont);
-      nodo('div', { className: 'cab', textContent: 'temp.' }, cont);
-      nodo('div', { className: 'cab', textContent: 'rocío' }, cont);
-      nodo('div', { className: 'cab', textContent: 'ráfaga' }, cont).style.gridColumn = 'span 2';
-      nodo('div', { className: 'est' }, cont);
       // valor con un decimal y la unidad más chica al lado
       const valor = (v, unidad, title) => {
         const div = nodo('div', { className: 'v', title }, cont);
@@ -349,7 +350,7 @@
           const b = Math.floor((t - t0) / paso);
           if (b >= 0 && b < nb && d[k][i] != null) { suma[b] += d[k][i]; cant[b]++; }
         });
-        s[k] = Array.from(suma, (v, b) => cant[b] >= (porDia() ? HORAS_DIA : 1) ? v / cant[b] : null);
+        s[k] = Array.from(suma, (v, b) => cant[b] >= (porDia() && b < nb - 1 ? HORAS_DIA : 1) ? v / cant[b] : null);
       }
       if (porDia() && d.tmin) {
         // mínima y máxima de cada día, para la franja
