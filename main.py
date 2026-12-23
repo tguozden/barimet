@@ -103,6 +103,15 @@ from estaciones import ESTACIONES, CHALTEN
 
 CHALTEN_PASSKEYS = set(CHALTEN.keys())
 
+# Estaciones que entran solo por MQTT: mqtt_ingesta.py las guarda directo en la base, sin pasar por HTTP.
+# Un POST o GET a /data/report con su identificador no viene de la estación, y se rechaza.
+POR_MQTT = {"ckite", "otto", "piltri"}       # por nombre, en minúsculas
+IDS_MQTT = {p for p, i in ESTACIONES.items() if i["nombre"].lower() in POR_MQTT}
+
+def rechazar_mqtt(estacion_id):
+    if estacion_id in IDS_MQTT:
+        raise HTTPException(status_code=403, detail="Esta estación no manda datos por HTTP")
+
 app = FastAPI()
 
 class _OcultarPassword(logging.Filter):
@@ -117,6 +126,7 @@ logging.getLogger("uvicorn.access").addFilter(_OcultarPassword())
 
 async def _procesar_datos(request: Request):
     datos = await request.form()
+    rechazar_mqtt(datos.get("PASSKEY"))
 
     medicion = medicion_ecowitt(datos)
 
@@ -133,6 +143,7 @@ async def recibir_datos(request: Request):
 @app.get("/data/report")
 async def recibir_datos_weewx(request: Request):
     datos = request.query_params
+    rechazar_mqtt(datos.get("ID"))
     medicion = Medicion(
         estacion_id     = datos.get("ID"),
         timestamp       = datetime.now(timezone.utc),

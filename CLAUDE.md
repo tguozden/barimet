@@ -126,6 +126,10 @@ El mismo servicio abre un segundo cliente MQTT (`EMQX_HOST`, `EMQX_PORT` en `.en
 
 Control de calidad (por LoRa a veces llega un mensaje roto, casi todo en 0): `fuera_de_rango()` descarta el mensaje entero si una variable sale de `LIMITES` (presión 600–1100 hPa, temp −40–50 °C, humedad y humedad interior 1–100 %, viento hasta 250 km/h, ráfaga hasta 300) y lo deja en el log como "mensaje descartado". La batería fuera de 10.5–16 V queda en NULL. El 2026-12-19 se limpió a mano la historia de otto: un mensaje roto borrado (18/12 16:41) y tres baterías de 10.0/20.0 V en NULL; el resto de las variables no tenía saltos.
 
+### Las estaciones MQTT no entran por HTTP
+
+`/data/report` (POST y GET) responde 403 si el identificador es de una estación de `POR_MQTT` en `main.py` (ckite, otto, Piltri): `mqtt_ingesta.py` las guarda directo en la base. Al agregar una estación por MQTT, sumar su nombre ahí. Los identificadores desconocidos se siguen guardando.
+
 ## Conversiones imperial → métrico
 
 ```python
