@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sol — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --panel: #ebebeb;          /* gráficos: fondo gris y líneas blancas, como ggplot2 / seaborn darkgrid */
+      --linea: #ffffff;
+      --grid: #ecebe6;           /* parte vacía de la aguja y de la pila */
+      --axis: #c9c7bf;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      max-width: 1050px; margin: 0 auto;
+    }
+
+    /* estaciones: los checkboxes son también la leyenda de colores */
+    .controles { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 16px; margin-bottom: 12px; }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
+    .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
+    .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
+    .chk input { accent-color: #257de0; width: 15px; height: 15px; margin: 0; cursor: pointer; }
+        .chk:has(input:not(:checked)) { color: var(--text-secondary); }
+        .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+
+    #grafico { position: relative; transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg#svg { display: block; width: 100%; outline: none; touch-action: pan-y; }
+    #grafico svg#svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .nombre { font-size: 14px; font-weight: 500; fill: var(--text-primary); }
+    .sub { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+
+    .rangos { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
+    .rangos button { font: inherit; color: var(--text-secondary); background: none; border: 0; padding: 5px 14px; cursor: pointer; }
+    .rangos button:hover { background: #f0efea; }
+    .rangos button[aria-checked="true"] { background: var(--text-primary); color: #fff; }
+    .rangos button:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
+
+    .tooltip { position: absolute; top: 0; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 5px 9px; font-size: 12px; display: none; }
+    .tooltip .v { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tooltip .h { color: var(--text-secondary); margin-bottom: 2px; text-align: center; white-space: nowrap; }
+
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) { body { padding: 1rem; } .card { padding: 10px 8px 6px; } }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+    /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
+    .marca { display: flex; align-items: center; gap: 14px; }
+    .marca .unrn { display: block; line-height: 0; }
+    .marca .unrn img { height: 26px; width: auto; }
+    @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="marca">
+      <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
+      <h1>Sol</h1>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/" aria-current="page">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a></nav>
+  </div>
+
+  <div class="viz-root">
+    <div class="controles">
+      <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+      <div class="rangos" id="rangos" role="radiogroup" aria-label="Período"></div>
+      <div class="rangos" id="modos" role="radiogroup" aria-label="Magnitud"></div>
+    </div>
+
+    <div class="card">
+      <div id="grafico">
+        <svg id="svg" tabindex="0" role="img" aria-label="Radiación solar de las últimas 8 horas"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </div>
+
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank" style="color:#b4b2a9;text-decoration:none">visitas</a></div>
+
+  <script>
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    // períodos: cuántas horas se muestran y de cuánto es cada barra (la API da el mínimo y el máximo de la radiación en cada una)
+    const RANGOS = [
+      { k: 'ayer', nombre: 'Ayer',     horas: 24,       paso: 300,   txt: '5 min' },   // de la salida a la puesta del sol de ayer
+      { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min' },   // de la salida a la puesta del sol, con ayer de fondo
+      { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h' },
+      { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
+    ];
+    const POR_DEFECTO = RANGOS.find(r => r.k === 'hoy');   // el período con el que arranca
+    let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || POR_DEFECTO;
+    const REFRESCO_MS = 60000;
+    const LAT = -41.15, LON = -71.31;   // Bariloche
+
+    // hora del amanecer (o de la puesta, si puesta) (segundos unix) del día local d (días desde 1970 en hora local): ecuación del amanecer, sol a -0.833°
+    function amanecer(d, puesta) {
+      const rad = Math.PI / 180;
+      const n = Math.round((d * 86400 + 15 * 3600 - 946728000) / 86400);   // días desde J2000 hasta el mediodía local
+      const Jt = n - LON / 360;
+      const M = ((357.5291 + 0.98560028 * Jt) % 360) * rad;
+      const C = 1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M);
+      const lam = ((M / rad + C + 180 + 102.9372) % 360) * rad;
+      const Jtr = 2451545 + Jt + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * lam);
+      const sd = Math.sin(lam) * Math.sin(23.4397 * rad), cd = Math.cos(Math.asin(sd));
+      const co = (Math.sin(-0.833 * rad) - Math.sin(LAT * rad) * sd) / (Math.cos(LAT * rad) * cd);
+      const w0 = Math.acos(Math.max(-1, Math.min(1, co))) / rad;
+      return (Jtr + (puesta ? w0 : -w0) / 360 - 2440587.5) * 86400;
+    }
+    // ventana de tiempo del período elegido: "Ayer" y "Hoy" van de la salida a la puesta del sol
+    function ventana() {
+      const ahora = Date.now() / 1000, paso = rango.paso, d = Math.floor((ahora + OFFSET) / 86400);
+      let t0, t1, hasta = null;
+      if (rango.k === 'ayer') {           // de la salida a la puesta del sol de ayer
+        t0 = Math.floor(amanecer(d - 1) / paso) * paso;
+        t1 = hasta = Math.ceil(amanecer(d - 1, true) / paso) * paso;
+      } else if (rango.k === 'hoy') {
+        t0 = Math.floor(amanecer(d) / paso) * paso;
+        t1 = Math.ceil(amanecer(d, true) / paso) * paso;
+      } else {
+        t1 = Math.ceil(ahora / paso) * paso;
+        t0 = t1 - rango.horas * 3600;
+      }
+      return { t0, t1, paso, horas: (t1 - t0) / 3600, hasta, pedir: (ahora - t0) / 3600 + 0.1 };
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const PRIMERA = 'moreno';
+    const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
+    const COLOR = '#f2a600';            // área de radiación y aguja
+    // energía que llena la aguja en cada período, kWh/m²: ~8 por día en un día despejado de verano
+    const CAPACIDAD = { ayer: 8, hoy: 8, '7d': 56, '30d': 240 };
+    const COLOR_DIA = '#ffffff';        // 30 días: barras con la energía de cada día, detrás de la curva
+    const COLOR_UV = '#7b5cd6';         // área del índice UV
+    const MODOS = [{ k: 'sol', nombre: 'sol' }, { k: 'uv', nombre: 'uv' }];
+    let modo = 'sol';
+    try { if (localStorage.getItem('sol_modo') === 'uv') modo = 'uv'; } catch (e) {}
+    const AGUJA_MAX = 1200;             // W/m² que llenan la aguja (la radiación de ahora)
+    const $ = id => document.getElementById(id);
+    const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const fmtDia = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric' });
+    const fmtDiaMes = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit' });
+    const fmtFecha = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric', month: 'short' });
+    const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
+    const num = v => v == null ? '–' : v.toFixed(1);
+
+    let estaciones = [];                // [{nombre, clave}]
+    let elegidas = new Set();
+    const datos = {};                   // clave -> respuesta de /api/sol
+    const ultimos = {};                 // clave -> último dato de /api/estaciones (radiación actual)
+    let fila = 0;                       // estación (fila) que muestra el tooltip
+    let series = [], vista = null, idx = null, vistaHoras = 8;   // vistaHoras: lo que muestra el gráfico dibujado
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    function nodo(tag, props, padre) {
+      const e = document.createElement(tag);
+      Object.assign(e, props);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+
+    // ---------- estaciones y selección ----------
+    function leerURL() {
+      const lista = new URLSearchParams(location.search).get('estaciones');
+      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [];   // sin ?estaciones=: las de por defecto
+    }
+    const porDefecto = () => estaciones.map(e => e.clave).filter(c => !NO_POR_DEFECTO.includes(c));
+    function escribirURL() {
+      const claves = estaciones.filter(e => elegidas.has(e.clave)).map(e => e.clave);
+      const p = [];
+      if (!(claves.length === porDefecto().length && porDefecto().every(c => claves.includes(c)))) p.push(`estaciones=${claves.join(',')}`);
+      if (rango.k !== POR_DEFECTO.k) p.push(`rango=${rango.k}`);
+      history.replaceState(null, '', p.length ? `?${p.join('&')}` : location.pathname);
+    }
+
+    // selector de período (opción única)
+    function armarRangos() {
+      const cont = $('rangos');
+      for (const r of RANGOS) {
+        const b = nodo('button', { type: 'button', textContent: r.nombre }, cont);
+        b.setAttribute('role', 'radio');
+        b.dataset.k = r.k;
+        b.addEventListener('click', () => { rango = r; marcarRango(); escribirURL(); idx = null; cargar(false); });
+      }
+      marcarRango();
+    }
+    function armarModos() {
+      const cont = $('modos');
+      for (const o of MODOS) {
+        const b = nodo('button', { type: 'button', textContent: o.nombre }, cont);
+        b.setAttribute('role', 'radio');
+        b.dataset.k = o.k;
+        b.addEventListener('click', () => { modo = o.k; try { localStorage.setItem('sol_modo', modo); } catch (e) {} marcarModo(); dibujar(); });
+      }
+      marcarModo();
+    }
+    function marcarModo() {
+      for (const b of $('modos').children) b.setAttribute('aria-checked', b.dataset.k === modo);
+    }
+    function marcarRango() {
+      for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
+    }
+
+    async function cargarEstaciones() {
+      let nombres = [];
+      try {
+        const r = await fetch('/api/estaciones');
+        const lista = await r.json();
+        nombres = lista.filter(e => e.altura != null).map(e => e.nombre);
+        for (const e of lista) ultimos[normalizar(e.nombre)] = e;
+      } catch (e) { nombres = ['Moreno']; }
+      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
+
+      const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
+      elegidas = new Set(pedidas.length ? pedidas : porDefecto());
+
+      const fs = $('estaciones');
+      for (const e of estaciones) {
+        const lab = nodo('label', { className: 'chk' }, fs);
+        const inp = nodo('input', { type: 'checkbox', checked: elegidas.has(e.clave) }, lab);
+        lab.appendChild(document.createTextNode(e.nombre));
+        inp.addEventListener('change', () => {
+          if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          escribirURL();
+          cargar(false);
+        });
+      }
+      armarRangos();
+      armarModos();
+      escribirURL();
+    }
+
+    // ---------- datos ----------
+    async function traer(e) {
+      const k = `${rango.k}|${e.clave}`;
+      const v = ventana();
+      const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${v.pedir}&paso=${rango.paso}${v.hasta ? `&hasta=${v.hasta}` : ''}`);
+      if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
+      datos[k] = await r.json();
+      datos[k].cargado = Date.now();
+    }
+
+    // la curva de ayer, que se dibuja detrás de la de hoy. No cambia: se pide una sola vez por día. Si falla, no se dibuja.
+    const claveAyer = (e, t0) => `previo${t0}|${e.clave}`;
+    async function traerAyer(e) {
+      const { t0, t1, paso } = ventana(), k = claveAyer(e, t0);
+      if (rango.k !== 'hoy' || datos[k]) return;
+      const ini = t0 - 86400, fin = t1 - 86400;
+      try {
+        const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${(Date.now() / 1000 - ini) / 3600 + 0.1}&paso=${paso}&hasta=${fin}`);
+        if (!r.ok) return;
+        const d = await r.json();
+        d.t = d.t.map(t => t + 86400);          // a la misma hora de hoy
+        datos[k] = d;
+      } catch (err) { /* sin la curva de ayer */ }
+    }
+
+    async function cargar(todas) {
+      const sel = estaciones.filter(e => elegidas.has(e.clave));
+      const faltan = sel.filter(e => todas || !datos[`${rango.k}|${e.clave}`] || Date.now() - datos[`${rango.k}|${e.clave}`].cargado > REFRESCO_MS);
+      if (faltan.length) $('grafico').classList.add('cargando');
+      if (faltan.length) try { for (const e of await (await fetch('/api/estaciones')).json()) ultimos[normalizar(e.nombre)] = e; } catch (e) {}
+      const [res] = await Promise.all([Promise.allSettled(faltan.map(traer)), ...sel.map(traerAyer)]);
+      const fallas = res.filter(r => r.status === 'rejected').map(r => r.reason.message);
+      $('error').hidden = !fallas.length;
+      $('error').textContent = fallas.length ? `No se pudieron cargar los datos (${fallas.join(', ')})` : '';
+      $('grafico').classList.remove('cargando');
+      dibujar();
+    }
+
+    // ---------- agrupado ----------
+    // La API ya devuelve el mínimo y el máximo (W/m²) de cada intervalo; acá solo se ubica cada uno.
+    function agrupar(d, t0, nb) {
+      const min = new Array(nb).fill(null), max = new Array(nb).fill(null), uv = new Array(nb).fill(null), uvmin = new Array(nb).fill(null);
+      d.t.forEach((t, i) => {
+        const b = Math.round((t - t0) / rango.paso);
+        if (b >= 0 && b < nb) { min[b] = d.min[i]; max[b] = d.max[i]; uv[b] = d.uv ? d.uv[i] : null; uvmin[b] = d.uv_min ? d.uv_min[i] : null; }
+      });
+      return { min, max, uv, uvmin, total: d.total };
+    }
+
+    // energía de cada día (kWh/m²): Map de día local (días desde 1970) a la suma de sus intervalos. El primer día
+    // no va si la ventana empieza después de que amaneció: estaría incompleto.
+    const diaLocal = t => Math.floor((t + OFFSET) / 86400);
+    function energiaPorDia(d, t0) {
+      const dias = new Map();
+      if (d.energia) d.t.forEach((t, i) => {
+        const dia = diaLocal(t);
+        if (amanecer(dia) >= t0) dias.set(dia, (dias.get(dia) || 0) + d.energia[i]);
+      });
+      return dias;
+    }
+
+    function ticksTiempo(t0, t1, ancho) {
+      const largo = ventana().horas > 24;
+      const pasos = largo ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [1800, 3600, 7200, 10800];
+      const maxTicks = Math.max(3, Math.floor(ancho / (largo ? 60 : 70)));
+      const paso = pasos.find(p => (t1 - t0) / p <= maxTicks) || pasos[pasos.length - 1];
+      const ticks = [];
+      for (let t = Math.ceil((t0 + OFFSET) / paso) * paso - OFFSET; t <= t1; t += paso) ticks.push(t);
+      return ticks;
+    }
+    const etiquetaTick = t => { const h = ventana().horas; return h <= 24.5 ? fmtHora.format(t * 1000) : (h <= 7 * 24 ? fmtDia : fmtDiaMes).format(t * 1000); };
+
+    // ---------- gráfico ----------
+    const FILA = 84, ETIQ = 18, ALTO = 52;      // alto de cada estación, de su título y del gráfico
+
+    // aguja: semicírculo (de 0 a la izquierda a CAPACIDAD a la derecha) con el arco lleno hasta el valor
+    function aguja(svg, cx, cy, r, frac, col) {
+      const punto = (a, rr = r) => [cx + rr * Math.cos(a), cy - rr * Math.sin(a)];
+      const arco = (a0, a1) => { const [x0, y0] = punto(a0), [x1, y1] = punto(a1); return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 0 1 ${x1.toFixed(1)},${y1.toFixed(1)}`; };
+      el('path', { d: arco(Math.PI, 0), fill: 'none', stroke: 'var(--grid)', 'stroke-width': 6, 'stroke-linecap': 'round' }, svg);
+      if (frac > 0) el('path', { d: arco(Math.PI, Math.PI * (1 - frac)), fill: 'none', stroke: col, 'stroke-width': 6, 'stroke-linecap': 'round' }, svg);
+      const [nx, ny] = punto(Math.PI * (1 - frac), r - 8);
+      el('line', { x1: cx, y1: cy, x2: nx.toFixed(1), y2: ny.toFixed(1), stroke: 'var(--text-primary)', 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
+      el('circle', { cx, cy, r: 3, fill: 'var(--text-primary)' }, svg);
+    }
+
+    function dibujar() {
+      const svg = $('svg');
+      svg.replaceChildren();
+      $('tooltip').style.display = 'none';
+      const ancho = svg.clientWidth || 800;
+      const m = { izq: 2, der: ancho < 600 ? 112 : 118, arr: 4, abj: 26 };
+      const W = ancho - m.izq - m.der;
+
+      const { t0, t1, paso, horas } = ventana();
+      const nb = Math.round((t1 - t0) / paso), bw = W / nb;
+      vistaHoras = horas;
+      series = estaciones.filter(e => elegidas.has(e.clave) && datos[`${rango.k}|${e.clave}`])
+                         .map(e => ({ ...e, ...agrupar(datos[`${rango.k}|${e.clave}`], t0, nb),
+                                       dias: rango.k === '30d' ? energiaPorDia(datos[`${rango.k}|${e.clave}`], t0) : null,
+                                       ayer: rango.k === 'hoy' && datos[claveAyer(e, t0)] ? agrupar(datos[claveAyer(e, t0)], t0, nb) : null }));
+
+      const filas = Math.max(series.length, 1);
+      const alto = m.arr + filas * FILA + m.abj;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      const x = t => m.izq + (t - t0) / (t1 - t0) * W;
+      vista = { x, t0, t1, m, W, nb, bw, alto, paso };
+
+      const yBase = m.arr + filas * FILA - (FILA - ETIQ - ALTO);
+      const ticks = ticksTiempo(t0, t1, W);
+      for (const t of ticks) {
+        el('line', { x1: x(t), x2: x(t), y1: yBase, y2: yBase + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+        const xt = Math.min(Math.max(x(t), 18), ancho - 18);
+        el('text', { x: xt, y: yBase + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = etiquetaTick(t);
+      }
+
+      if (!series.length) {
+        el('text', { x: ancho / 2, y: m.arr + FILA / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = 'Elegí una o más estaciones';
+        vista.capa = null;
+        return;
+      }
+
+      // un solo eje vertical para todas, así se comparan: de 0 a un poco más que el máximo de las estaciones elegidas
+      const uvModo = modo === 'uv';
+      const vmax = Math.max(0, ...series.flatMap(s => [s, s.ayer]).filter(Boolean).flatMap(z => (uvModo ? z.uv : z.max).filter(v => v != null)));
+      const ymax = 1.08 * Math.max(vmax, uvModo ? 1 : 20);      // de noche, que no quede en 0
+      const emax = 1.08 * Math.max(0.5, ...series.flatMap(s => s.dias ? [...s.dias.values()] : []));   // escala propia de las barras, común a todas
+      const hueco = Math.max(2.5 * paso, 600);
+      const cap = CAPACIDAD[rango.k];
+
+      const resumen = [];
+      series.forEach((s, i) => {
+        const y0 = m.arr + i * FILA, yf = y0 + ETIQ, yb = yf + ALTO;
+        const yv = v => yb - Math.min(v, ymax) / ymax * ALTO;
+        s.hay = s.max.some(v => v != null);
+        s.uvmax = Math.max(0, ...s.uv.filter(v => v != null));
+        resumen.push(`${s.nombre}: ${s.hay ? (uvModo ? 'UV máx ' + s.uvmax : num(s.total) + ' kWh/m²') : 'sin datos'}`);
+
+        const nombre = el('text', { x: m.izq, y: y0 + 13, class: 'nombre' }, svg);
+        nombre.textContent = s.nombre;
+        const u = ultimos[s.clave];
+        // en sol el valor de ahora está en la aguja; en uv no hay aguja y va al lado del nombre
+        if (uvModo && u && u.uv != null) el('tspan', { class: 'sub', dx: 8 }, nombre).textContent = `UV ${num(u.uv)}`;
+
+        // leyenda de la curva blanca: una sola vez, a la derecha del título de la primera estación
+        if (i === 0 && series.some(z => z.ayer)) {
+          el('text', { x: m.izq + W, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px', 'fill-opacity': 0.8 }, svg).textContent = 'ayer';
+          el('rect', { x: m.izq + W - 36, y: y0 + 5, width: 9, height: 8, fill: '#ffffff', stroke: 'var(--axis)', 'stroke-width': 1 }, svg);
+        }
+
+        // fondo gris con líneas blancas: las horas y una sola horizontal, la del máximo de la estación, con su valor
+        el('rect', { x: m.izq, y: yf, width: W, height: ALTO, fill: 'var(--panel)' }, svg);
+        for (const t of ticks) el('line', { x1: x(t), x2: x(t), y1: yf, y2: yb, stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
+        const smax = uvModo ? s.uvmax : Math.max(0, ...s.max.filter(v => v != null));
+        if (smax > 0) {
+          const ym = Math.round(yv(smax)) + 0.5;
+          el('line', { x1: m.izq, x2: m.izq + W, y1: ym, y2: ym, stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
+        }
+
+        // tramos continuos de los intervalos que tienen dato (cortados donde faltan)
+        const tramosDe = arr => {
+          const tr = []; let tramo = null, antes = null;
+          arr.forEach((v, b) => {
+            if (v == null) return;
+            const t = t0 + (b + 0.5) * paso;
+            if (!tramo || t - antes > hueco) tr.push(tramo = []);
+            tramo.push(b); antes = t;
+          });
+          return tr;
+        };
+        const X = b => (m.izq + (b + 0.5) * bw).toFixed(1);
+        // área entre el mínimo y el máximo de cada intervalo (radiación o índice UV) de z: la estación o su día de ayer
+        const area = z => {
+          const hi = b => uvModo ? z.uv[b] : z.max[b];
+          const lo = b => uvModo ? (z.uvmin[b] == null ? z.uv[b] : z.uvmin[b]) : z.min[b];
+          const P = (b, v) => X(b) + ',' + yv(v).toFixed(1);
+          return tramosDe(uvModo ? z.uv : z.max).map(bs => bs.length === 1
+            ? `M${P(bs[0], hi(bs[0]))}L${P(bs[0], lo(bs[0]))}`
+            : 'M' + bs.map(b => P(b, hi(b))).join('L') + 'L' + bs.slice().reverse().map(b => P(b, lo(b))).join('L') + 'Z').join('');
+        };
+        const color = uvModo ? COLOR_UV : COLOR;
+        // 30 días: detrás, una barra por día de la salida a la puesta del sol (el ancho son las horas de luz)
+        if (s.dias && !uvModo) for (const [dia, v] of s.dias) {
+          const xa = x(amanecer(dia)), xb = x(Math.min(amanecer(dia, true), t1)), h = v / emax * ALTO;
+          if (v > 0 && xb > xa) el('rect', { x: xa.toFixed(1), y: (yb - h).toFixed(1), width: (xb - xa).toFixed(1), height: h.toFixed(1), fill: COLOR_DIA }, svg);
+        }
+        if (s.ayer) el('path', { d: area(s.ayer), fill: '#ffffff', 'fill-opacity': 0.7, stroke: 'none' }, svg);
+        el('path', { d: area(s), fill: color, 'fill-opacity': 0.45, stroke: color, 'stroke-opacity': 0.8, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
+
+        // valor del máximo, adentro a la izquierda: sobre su línea, o debajo si arriba no entra
+        if (smax > 0) {
+          const ym = Math.round(yv(smax)) + 0.5;
+          el('text', { x: m.izq + 4, y: ym - yf >= 14 ? ym - 3 : ym + 12, class: 'tick' }, svg).textContent = Math.round(smax);
+        }
+
+        // a la derecha: la aguja marca la radiación de ahora (AGUJA_MAX = fondo de escala) y la pila se carga con la
+        // energía acumulada del período (cap = lleno); cada uno con su valor abajo
+        if (uvModo) return;   // en uv no hay aguja ni pila
+        const gcx = m.izq + W + 32, gcy = yf + 30;
+        const ahora = u && u.radiacion_solar != null ? u.radiacion_solar : null;
+        aguja(svg, gcx, gcy, 22, ahora == null ? 0 : Math.min(1, ahora / AGUJA_MAX), COLOR);
+        el('text', { x: gcx, y: gcy + 17, 'text-anchor': 'middle', class: 'nombre' }, svg).textContent = ahora == null ? '–' : Math.round(ahora);
+
+        const bx = m.izq + W + 74, bw2 = 28, by = yf, bh = 32;
+        // unidades de la aguja y de la pila: solo en el renglón del título de la primera estación
+        if (i === 0) for (const [ux, txt] of [[gcx, 'W/m²'], [bx + bw2 / 2, 'kWh/m²']])
+          el('text', { x: ux, y: y0 + 13, 'text-anchor': 'middle', class: 'sub' }, svg).textContent = txt;
+        // pila: cuerpo con el borne arriba; la carga va adentro, separada del borde
+        const pw = 22, px = bx + (bw2 - pw) / 2, borne = 4, py = by + borne, ph = bh - borne, aire = 2.5;
+        el('rect', { x: bx + bw2 / 2 - 5, y: by, width: 10, height: borne + 1, rx: 1.5, fill: 'var(--text-secondary)' }, svg);
+        el('rect', { x: px, y: py, width: pw, height: ph, rx: 3.5, fill: 'var(--grid)', stroke: 'var(--text-secondary)', 'stroke-width': 1.4 }, svg);
+        const hmax = ph - 2 * aire, carga = s.hay && s.total > 0 ? Math.max(2, Math.min(1, s.total / cap) * hmax) : 0;
+        if (carga) el('rect', { x: px + aire, y: py + ph - aire - carga, width: pw - 2 * aire, height: carga, rx: 1.5, fill: COLOR }, svg);
+        el('text', { x: bx + bw2 / 2, y: by + bh + 15, 'text-anchor': 'middle', class: 'nombre' }, svg).textContent = s.hay ? (s.total < 10 ? s.total.toFixed(2) : s.total.toFixed(1)) : '–';
+      });
+
+      // capa de hover: una línea vertical sobre todos los gráficos
+      const capa = el('g', { visibility: 'hidden' }, svg);
+      vista.cruz = el('line', { y1: m.arr, y2: yBase, stroke: 'var(--text-primary)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, capa);
+      vista.capa = capa;
+      svg.setAttribute('aria-label', `${uvModo ? 'Índice UV máximo' : 'Radiación solar, mínimo y máximo'} de cada intervalo, ${rango.nombre}. ${uvModo ? 'Máximo del período' : 'Energía total'}: ${resumen.join(', ')}. Usá las flechas para recorrer los intervalos y cambiar de estación.`);
+      if (idx != null) marcar(Math.min(idx, nb - 1));
+    }
+
+    function marcar(b) {
+      if (!vista || !vista.capa) return;
+      idx = b;
+      const { m, bw, t0 } = vista;
+      const px = m.izq + (b + 0.5) * bw;
+      vista.capa.setAttribute('visibility', 'visible');
+      vista.cruz.setAttribute('x1', px); vista.cruz.setAttribute('x2', px);
+
+      const tip = $('tooltip');
+      tip.replaceChildren();
+      const ini = t0 + b * vista.paso;
+      const rangoHora = `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + vista.paso) * 1000)}`;
+      nodo('div', { className: 'h', textContent: vistaHoras <= 24.5 ? rangoHora : `${fmtFecha.format(ini * 1000)} ${rangoHora}` }, tip);
+      // solo la estación bajo el mouse, con un valor: el más alto del intervalo; donde hoy todavía no hay dato, el de ayer
+      fila = Math.max(0, Math.min(series.length - 1, fila));
+      const s = series[fila], uvModo = modo === 'uv';
+      const z = s.max[b] == null && s.ayer && s.ayer.max[b] != null ? s.ayer : s;
+      const v = uvModo ? z.uv[b] : z.max[b];
+      let txt = v == null ? '–' : uvModo ? `UV ${v.toFixed(0)}` : `${Math.round(v)} W/m²`;
+      if (v != null && z !== s) txt = 'ayer ' + txt;
+      if (!uvModo && s.dias && s.dias.has(diaLocal(ini))) txt += ` · ${s.dias.get(diaLocal(ini)).toFixed(1)} kWh/m²`;
+      nodo('b', { textContent: txt }, nodo('div', { className: 'v' }, tip));
+      tip.style.display = 'block';
+      const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(caja - tw, px + 14 + tw > caja ? px - 14 - tw : px + 14)) + 'px';
+      tip.style.top = (m.arr + fila * FILA + ETIQ + 4) + 'px';
+    }
+
+    function ocultar() {
+      idx = null;
+      if (vista && vista.capa) vista.capa.setAttribute('visibility', 'hidden');
+      $('tooltip').style.display = 'none';
+    }
+
+    const svg = $('svg');
+    const alMover = e => {
+      if (!vista || !vista.capa) return;
+      const r = svg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (vista.m.izq + vista.W + vista.m.der) / r.width;
+      if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
+      fila = Math.floor((e.clientY - r.top - vista.m.arr) / FILA);
+      marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((px - vista.m.izq) / vista.bw))));
+    };
+    svg.addEventListener('pointermove', alMover);
+    svg.addEventListener('pointerdown', alMover);
+    svg.addEventListener('pointerleave', ocultar);
+    svg.addEventListener('blur', ocultar);
+    svg.addEventListener('keydown', e => {
+      if (!vista || !vista.capa) return;
+      const ult = vista.nb - 1, salto = e.shiftKey ? 12 : 1;
+      let b = idx == null ? Math.max(0, Math.min(ult, Math.floor((Date.now() / 1000 - vista.t0) / vista.paso))) : idx;
+      if (e.key === 'ArrowLeft') b = Math.max(0, b - salto);
+      else if (e.key === 'ArrowRight') b = Math.min(ult, b + salto);
+      else if (e.key === 'ArrowUp') fila--;
+      else if (e.key === 'ArrowDown') fila++;
+      else if (e.key === 'Home') b = 0;
+      else if (e.key === 'End') b = ult;
+      else if (e.key === 'Escape') return ocultar();
+      else return;
+      e.preventDefault();
+      marcar(b);
+    });
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(dibujar, 150); });
+
+    // ---------- arranque ----------
+    cargarEstaciones().then(() => cargar(true));
+    setInterval(() => { if (!document.hidden) cargar(true); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(false); });
+  </script>
+
+  <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+</body>
+</html>

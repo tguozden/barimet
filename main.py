@@ -217,6 +217,7 @@ def todas_estaciones():
                 "presion_rel": m.presion_rel,
                 "presion_abs": m.presion_abs,
                 "radiacion_solar": m.radiacion_solar,
+                "lluvia_rate": m.lluvia_rate,
                 "uv": m.uv,
                 "vin": m.vin,
             })
@@ -235,6 +236,7 @@ def todas_estaciones():
                     "presion_rel": m.presion_rel,
                     "presion_abs": m.presion_abs,
                     "radiacion_solar": m.radiacion_solar,
+                    "lluvia_rate": m.lluvia_rate,
                     "uv": m.uv,
                     "vin": m.vin,
                 })
@@ -254,47 +256,76 @@ def buscar_estacion(estacion):
         raise HTTPException(status_code=404, detail=f"Estación desconocida: {estacion}")
     return passkey, info
 
+def periodo(horas, paso):
+    """(horas, paso, desde) de una serie: sin `paso`, cada medición, hasta 48 h; con `paso` (segundos, múltiplo
+    de 300), un valor por intervalo, hasta 31 días"""
+    if paso > 0:
+        paso, tope = max(300, paso - paso % 300), 24 * 31
+    else:
+        paso, tope = 0, HORAS_MAX
+    horas = min(max(horas, 0.25), tope)
+    return horas, paso, datetime.now(timezone.utc) - timedelta(hours=horas)
+
+# mitad de cada intervalo de :paso segundos, en segundos unix
+INTERVALO = "floor(extract(epoch FROM timestamp) / :paso)::bigint * :paso + :paso / 2 AS b"
+
 @app.get("/api/viento/{estacion}")
-def viento(estacion: str, horas: float = 4):
-    """Serie de viento medio, ráfaga y dirección de una estación, en columnas (para graficar en el navegador)"""
+def viento(estacion: str, horas: float = 4, paso: int = 0):
+    """Serie de viento medio, ráfaga y dirección de una estación, en columnas (para graficar en el navegador).
+    Con `paso`, por intervalo (ver periodo()): promedio del medio, ráfaga máxima y promedio vectorial de la dirección"""
     passkey, info = buscar_estacion(estacion)
-    horas = min(max(horas, 0.25), HORAS_MAX)
-    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    horas, paso, desde = periodo(horas, paso)
+    params = {"p": passkey, "desde": desde}
+    if paso:
+        params["paso"] = paso
+        # la dirección pesa según el viento medio (al menos 0.1, para que cuente también en calma)
+        consulta = f"""SELECT {INTERVALO}, avg(viento_vel) AS medio, max(viento_racha) AS racha,
+                              degrees(atan2(sum(greatest(viento_vel, 0.1) * sin(radians(viento_dir))),
+                                            sum(greatest(viento_vel, 0.1) * cos(radians(viento_dir))))) AS dir
+                       FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde GROUP BY 1 ORDER BY 1"""
+    else:
+        consulta = """SELECT extract(epoch FROM timestamp) AS b, viento_vel AS medio, viento_racha AS racha, viento_dir AS dir
+                      FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""
     with Session(engine) as session:
-        filas = session.execute(
-            text("""SELECT timestamp, viento_vel, viento_racha, viento_dir FROM mediciones
-                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
-            {"p": passkey, "desde": desde},
-        ).all()
+        filas = session.execute(text(consulta), params).all()
     return {
         "estacion": info["nombre"],
         "altura": info.get("altura"),
         "horas": horas,
-        "t": [int(f.timestamp.timestamp()) for f in filas],
-        "medio": [f.viento_vel for f in filas],
-        "racha": [f.viento_racha for f in filas],
-        "dir": [f.viento_dir for f in filas],
+        "t": [int(f.b) for f in filas],
+        "medio": [None if f.medio is None else round(float(f.medio), 1) for f in filas],
+        "racha": [f.racha for f in filas],
+        "dir": [None if f.dir is None else round(f.dir) % 360 if paso else f.dir for f in filas],
     }
 
 @app.get("/api/temp/{estacion}")
-def temperatura(estacion: str, horas: float = 4):
-    """Serie de temperatura y punto de rocío de una estación, en columnas"""
+def temperatura(estacion: str, horas: float = 4, paso: int = 0):
+    """Serie de temperatura y punto de rocío de una estación, en columnas. Sin `paso`, cada medición (hasta 48 h);
+    con `paso` (segundos, múltiplo de 300), el promedio de cada intervalo, con `t` en su mitad (hasta 31 días)"""
     passkey, info = buscar_estacion(estacion)
-    horas = min(max(horas, 0.25), HORAS_MAX)
-    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    horas, paso, desde = periodo(horas, paso)
+    params = {"p": passkey, "desde": desde}
+    if paso:
+        params["paso"] = paso
+        consulta = f"""SELECT {INTERVALO}, avg(temp_c) AS temp, avg(humedad) AS hum,
+                              min(temp_c) AS tmin, max(temp_c) AS tmax
+                       FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde GROUP BY 1 ORDER BY 1"""
+    else:
+        consulta = """SELECT extract(epoch FROM timestamp) AS b, temp_c AS temp, humedad AS hum
+                      FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""
     with Session(engine) as session:
-        filas = session.execute(
-            text("""SELECT timestamp, temp_c, humedad FROM mediciones
-                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
-            {"p": passkey, "desde": desde},
-        ).all()
+        filas = session.execute(text(consulta), params).all()
+    temp = [None if f.temp is None else round(float(f.temp), 1) for f in filas]
+    # con `paso`, también la mínima y la máxima de cada intervalo
+    extremos = {"tmin": [f.tmin for f in filas], "tmax": [f.tmax for f in filas]} if paso else {}
     return {
         "estacion": info["nombre"],
         "altura": info.get("altura"),
         "horas": horas,
-        "t": [int(f.timestamp.timestamp()) for f in filas],
-        "temp": [f.temp_c for f in filas],
-        "rocio": [punto_rocio(f.temp_c, f.humedad) for f in filas],
+        "t": [int(f.b) for f in filas],
+        "temp": temp,
+        "rocio": [punto_rocio(t, None if f.hum is None else float(f.hum)) for t, f in zip(temp, filas)],
+        **extremos,
     }
 
 def a_nivel_del_mar(altura):
@@ -308,17 +339,22 @@ def a_nivel_del_mar(altura):
 CORRECCION_PRESION = {"varadero": 8.6, "ckite": 0.9, "frey": -3.0, "otto": 4.4, "fortin": -5.0, "moreno": 1.0}
 
 @app.get("/api/presion/{estacion}")
-def presion(estacion: str, horas: float = 4):
-    """Serie de presión absoluta y a nivel del mar (absoluta + constante según la altura + calibración), en columnas"""
+def presion(estacion: str, horas: float = 4, paso: int = 0):
+    """Serie de presión absoluta y a nivel del mar (absoluta + constante según la altura + calibración), en columnas.
+    Con `paso`, el promedio de cada intervalo (ver periodo())"""
     passkey, info = buscar_estacion(estacion)
-    horas = min(max(horas, 0.25), HORAS_MAX)
-    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    horas, paso, desde = periodo(horas, paso)
+    params = {"p": passkey, "desde": desde}
+    if paso:
+        params["paso"] = paso
+        consulta = f"""SELECT {INTERVALO}, avg(presion_abs) AS pabs
+                       FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde GROUP BY 1 ORDER BY 1"""
+    else:
+        consulta = """SELECT extract(epoch FROM timestamp) AS b, presion_abs AS pabs
+                      FROM mediciones WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""
     with Session(engine) as session:
-        filas = session.execute(
-            text("""SELECT timestamp, presion_abs FROM mediciones
-                    WHERE estacion_id = :p AND timestamp >= :desde ORDER BY timestamp"""),
-            {"p": passkey, "desde": desde},
-        ).all()
+        filas = session.execute(text(consulta), params).all()
+    absoluta = [None if f.pabs is None else round(float(f.pabs), 1) for f in filas]
     altura = info.get("altura")
     correccion = CORRECCION_PRESION.get(normalizar(info["nombre"]), 0.0)
     suma = round(a_nivel_del_mar(altura) + correccion, 1) if altura is not None else None
@@ -328,16 +364,16 @@ def presion(estacion: str, horas: float = 4):
         "horas": horas,
         "suma": suma,                # altura + calibración
         "correccion": correccion,    # solo la calibración contra Belgrano
-        "t": [int(f.timestamp.timestamp()) for f in filas],
-        "abs": [f.presion_abs for f in filas],
-        "mar": [round(f.presion_abs + suma, 1) if f.presion_abs is not None and suma is not None else None for f in filas],
+        "t": [int(f.b) for f in filas],
+        "abs": absoluta,
+        "mar": [round(p + suma, 1) if p is not None and suma is not None else None for p in absoluta],
     }
 
 @app.get("/api/lluvia/{estacion}")
 def lluvia(estacion: str, horas: float = 8, paso: int = 300):
     """Tasa de lluvia (mm/h) de una estación, el MÁXIMO de cada intervalo de `paso` segundos (como la ráfaga), en columnas.
     `t` es el comienzo de cada intervalo. Lee de la tabla de resumen `lluvia_5min` (máximo cada 5 min, la mantiene un
-    disparador de la base; ver lluvia_5min.sql), no de `mediciones`. Hasta 31 días."""
+    disparador de la base; ver lluvia_5min.sql), no de `mediciones`. Hasta 31 días. `total`: mm acumulados en el período."""
     passkey, info = buscar_estacion(estacion)
     horas = min(max(horas, 0.25), 24 * 31)
     paso = max(300, paso - paso % 300)
@@ -348,11 +384,58 @@ def lluvia(estacion: str, horas: float = 8, paso: int = 300):
                     WHERE estacion_id = :p AND b >= :desde GROUP BY 1 ORDER BY 1"""),
             {"p": passkey, "desde": desde, "paso": paso},
         ).all()
+        # lluvia acumulada: el acumulado del día (lluvia_dia) sube durante el día y vuelve a 0 a la medianoche local,
+        # así que en cada día del período se suma (mayor - menor) valor visto
+        total = session.execute(
+            text("""SELECT coalesce(sum(d), 0) FROM (
+                        SELECT max(dia1) - min(dia0) AS d FROM lluvia_5min
+                        WHERE estacion_id = :p AND b >= :desde AND dia1 IS NOT NULL
+                        GROUP BY (b - 10800) / 86400) x"""),
+            {"p": passkey, "desde": desde},
+        ).scalar()
     return {
         "estacion": info["nombre"],
         "altura": info.get("altura"),
         "horas": horas,
         "paso": paso,
+        "total": round(float(total), 1),   # mm de lluvia en todo el período
         "t": [int(f.b) for f in filas],
         "tasa": [round(float(f.tasa), 2) for f in filas],
+    }
+
+@app.get("/api/sol/{estacion}")
+def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = None):
+    """Radiación solar (W/m²) de una estación: mínimo y máximo de cada intervalo de `paso` segundos, en columnas
+    (`t` es el comienzo de cada intervalo), y `total`, la energía recibida en todo el período en kWh/m² (el promedio
+    de cada 5 min por su duración; los tramos sin datos no suman). Lee de la tabla de resumen `sol_5min`
+    (ver sol_5min.sql). Hasta 31 días. `hasta` (segundos unix, opcional) corta el período ahí, para ver un día pasado."""
+    passkey, info = buscar_estacion(estacion)
+    horas = min(max(horas, 0.25), 24 * 31)
+    paso = max(300, paso - paso % 300)
+    desde = int(time.time() - horas * 3600) // 300 * 300
+    fin = hasta if hasta else 2**62
+    with Session(engine) as session:
+        filas = session.execute(
+            text("""SELECT b / :paso * :paso AS b, min(minimo) AS minimo, max(maximo) AS maximo, max(uv) AS uv, min(uv_min) AS uv_min,
+                           sum(suma / n) * 300 / 3600000.0 AS energia FROM sol_5min
+                    WHERE estacion_id = :p AND b >= :desde AND b < :fin GROUP BY 1 ORDER BY 1"""),
+            {"p": passkey, "desde": desde, "paso": paso, "fin": fin},
+        ).all()
+        # energía: promedio de cada intervalo de 5 min (W/m²) × 300 s = Ws/m²; /3.6e6 = kWh/m²
+        total = session.execute(
+            text("SELECT coalesce(sum(suma / n), 0) * 300 / 3600000.0 FROM sol_5min WHERE estacion_id = :p AND b >= :desde AND b < :fin"),
+            {"p": passkey, "desde": desde, "fin": fin},
+        ).scalar()
+    return {
+        "estacion": info["nombre"],
+        "altura": info.get("altura"),
+        "horas": horas,
+        "paso": paso,
+        "total": round(float(total), 3),
+        "t": [int(f.b) for f in filas],
+        "min": [round(float(f.minimo), 1) for f in filas],
+        "max": [round(float(f.maximo), 1) for f in filas],
+        "uv": [None if f.uv is None else round(float(f.uv), 1) for f in filas],   # índice UV máximo de cada intervalo
+        "uv_min": [None if f.uv_min is None else round(float(f.uv_min), 1) for f in filas],
+        "energia": [round(float(f.energia or 0), 4) for f in filas],   # kWh/m² de cada intervalo
     }

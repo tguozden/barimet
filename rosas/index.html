@@ -12,13 +12,12 @@
     .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem;
               display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
     .header h1 { font-size: 22px; font-weight: 500; }
-    .header p { font-size: 14px; color: #888780; margin-top: 4px; }
     .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
     .nav a { padding: 5px 14px; color: #666666; }
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
 
     .viz-root {
       --surface-1: #ffffff;
@@ -43,8 +42,13 @@
     .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
 
     /* selector de unidad, igual que en / (comparten localStorage) */
-    .fila-unidad { display: flex; justify-content: flex-end; margin: 6px 0 2px; }
-    .sel-abajo { position: absolute; font-size: 12px; z-index: 1; }
+    .fila-unidad { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+    .paneles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .panel { display: flex; flex-direction: column; }
+    .panel .controles { flex: 1; align-items: flex-start; }      /* si un selector ocupa más renglones, las rosas igual quedan a la par */
+    #panel1 { display: none; }
+    @media (min-width: 900px) { .paneles { grid-template-columns: repeat(2, minmax(0, 1fr)); } #panel1 { display: flex; } }
+    .sel-abajo { position: absolute; font-size: 12px; z-index: 1; transform: translateY(-100%); }
     .sel-abajo[hidden] { display: none; }
     .sel-abajo label { padding: 2px 10px; }
     .unidad { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
@@ -53,13 +57,13 @@
     .unidad label:has(input:checked) { background: var(--text-primary); color: var(--surface-1); }
     .unidad label:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: -2px; }
 
-    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 12px; max-width: 560px; margin: 0 auto; }
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 12px; width: 100%; max-width: 560px; margin: 0 auto; }
     .titulo-est { text-align: center; font-size: 15px; font-weight: 500; }
     .titulo-est span { font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; }
-    #grafico { position: relative; transition: opacity .2s; }
-    #grafico.cargando { opacity: .5; }
-    #grafico svg { display: block; width: 100%; height: auto; outline: none; touch-action: pan-y; }
-    #grafico svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+    .grafico { position: relative; transition: opacity .2s; }
+    .grafico.cargando { opacity: .5; }
+    .grafico svg { display: block; width: 100%; height: auto; outline: none; touch-action: pan-y; }
+    .grafico svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
     .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .cardinal { font-size: 12px; fill: var(--text-secondary); font-weight: 600; }
     .vacio { font-size: 14px; fill: var(--text-secondary); }
@@ -82,46 +86,34 @@
     .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
     .footer a { color: #b4b2a9; }
     @media (max-width: 600px) { body { padding: 1rem; } .card { padding: 10px 8px 10px; } }
+    /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
+    .marca { display: flex; align-items: center; gap: 14px; }
+    .marca .unrn { display: block; line-height: 0; }
+    .marca .unrn img { height: 26px; width: auto; }
+    @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
   </style>
 </head>
 <body>
 
   <div class="header">
-    <div>
+    <div class="marca">
+      <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Rosas de vientos</h1>
-      <p>Últimas 2 horas · ráfaga y dirección de cada medición · se actualiza cada minuto</p>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/presion/">Presión</a><a href="/rosas/" aria-current="page">Rosas</a><a href="/lluvia/">Lluvia</a><a href="/sondeo/">Sondeo</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/" aria-current="page">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a></nav>
   </div>
 
   <div class="viz-root">
-    <div class="controles">
-      <fieldset class="estaciones" id="estaciones"><legend>Estación</legend></fieldset>
+    <div class="fila-unidad">
+      <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
+        <label><input type="radio" name="unidad" value="kmh">km/h</label>
+        <label><input type="radio" name="unidad" value="kt">nudos</label>
+      </div>
     </div>
-
-    <div class="card">
-      <div class="titulo-est" id="titulo"></div>
-      <div class="leyenda arriba"><span><i style="background: #2f9e44"></i><span class="hace" id="hace"></span><span class="temp" id="temp"></span></span></div>
-      <div class="fila-unidad">
-        <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
-          <label><input type="radio" name="unidad" value="kmh">km/h</label>
-          <label><input type="radio" name="unidad" value="kt">nudos</label>
-        </div>
-      </div>
-      <div id="grafico">
-        <svg id="svg" tabindex="0" role="img" aria-label="Rosa de vientos"></svg>
-        <!-- en el lugar del rótulo del gráfico de abajo; dibujar() lo posiciona -->
-        <div class="unidad sel-abajo" id="selAbajo" role="radiogroup" aria-label="Gráfico de abajo" hidden>
-          <label><input type="radio" name="abajo" value="razon">ráfaga/medio</label>
-          <label><input type="radio" name="abajo" value="viento">intensidad</label>
-        </div>
-        <div class="tooltip" id="tooltip"></div>
-      </div>
-      <div class="leyenda">
-        <span><i style="background: linear-gradient(90deg, #d5e0ec, #3b6ea5)"></i>últimas 2 horas</span>
-        <span><i style="background: #e4572e"></i>últimos 5 minutos</span>
-      </div>
-      <div class="error" id="error" hidden></div>
+    <!-- una rosa por panel, cada una con su selector de estación; la segunda solo en pantallas anchas -->
+    <div class="paneles">
+      <section class="panel" id="panel0"></section>
+      <section class="panel" id="panel1"></section>
     </div>
   </div>
 
@@ -134,7 +126,9 @@
     const RECIENTES_S = 5 * 60;         // últimos 5 minutos: en rojo
     const K_ALPHA = 5;                  // desvanecido: opacidad = exp(K * (fracción de tiempo - 1))
     const NS = 'http://www.w3.org/2000/svg';
-    const PRIMERA = 'moreno';           // va primera y es la elegida por defecto
+    const PRIMERA = 'moreno';           // va primera en la lista
+    const POR_DEFECTO = ['moreno', 'belgrano'];   // estación de cada panel
+    const ancha = matchMedia('(min-width: 900px)');   // con lugar para las dos rosas (igual que en el CSS)
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
     const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
@@ -181,7 +175,6 @@
     let abajo = 'razon';                // gráfico de abajo: 'razon' (ráfaga/medio) o 'viento'
     try { if (['razon', 'viento'].includes(localStorage.getItem('rosas_abajo'))) abajo = localStorage.getItem('rosas_abajo'); } catch (e) {}
 
-    const $ = id => document.getElementById(id);
     const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
     const fmtHoraSeg = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -190,9 +183,8 @@
     let unidad = localStorage.getItem('unidad') in UNIDADES ? localStorage.getItem('unidad') : 'kmh';
 
     let estaciones = [];                // [{nombre, clave}]
-    let elegida = PRIMERA;              // se muestra una sola rosa
-    let datos = null;                   // mediciones con viento de la elegida
-    let vista = null, idx = null;
+    const paneles = [];                 // los arma crearPanel()
+    const visibles = () => ancha.matches ? paneles : paneles.slice(0, 1);
 
     function el(tag, attrs, padre) {
       const e = document.createElementNS(NS, tag);
@@ -221,13 +213,14 @@
     setInterval(tic, 1000);
 
     // ---------- estación y URL ----------
-    // misma URL que / y /temp/ (?estaciones=moreno,frey): acá se usa la primera
+    // misma URL que / y /temp/ (?estaciones=moreno,frey): acá, una por panel
     function leerURL() {
       const lista = new URLSearchParams(location.search).get('estaciones');
-      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [PRIMERA];
+      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [];
     }
     function escribirURL() {
-      history.replaceState(null, '', elegida === PRIMERA ? location.pathname : `?estaciones=${elegida}`);
+      const claves = visibles().map(p => p.elegida);
+      history.replaceState(null, '', claves.every((c, i) => c === POR_DEFECTO[i]) ? location.pathname : `?estaciones=${claves.join(',')}`);
     }
 
     async function cargarEstaciones() {
@@ -238,287 +231,335 @@
       } catch (e) { nombres = ['Moreno']; }
       nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
       estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
-      elegida = leerURL().find(c => estaciones.some(e => e.clave === c)) || estaciones[0].clave;
-
-      for (const e of estaciones) {
-        const lab = nodo('label', { className: 'chk' }, $('estaciones'));
-        const inp = nodo('input', { type: 'radio', name: 'estacion', checked: e.clave === elegida }, lab);
-        lab.appendChild(document.createTextNode(e.nombre));
-        inp.addEventListener('change', () => { elegida = e.clave; datos = null; idx = null; escribirURL(); dibujar(); cargar(); });
-      }
+      const existe = c => estaciones.some(e => e.clave === c);
+      const pedidas = leerURL().filter(existe);
+      POR_DEFECTO.forEach((defecto, i) => {
+        // la que pide la URL; si no, la de por defecto, sin repetir la del otro panel
+        const libre = [defecto, ...POR_DEFECTO, ...estaciones.map(e => e.clave)].find(c => existe(c) && !pedidas.includes(c) && !paneles.some(p => p.elegida === c));
+        paneles.push(crearPanel(i, pedidas[i] || libre || estaciones[0].clave));
+      });
       escribirURL();
     }
 
-    // ---------- datos ----------
-    async function cargar() {
-      const pedida = elegida;
-      $('grafico').classList.add('cargando');
-      try {
-        // la temperatura sale del último dato de /api/estaciones; si falla, la rosa se muestra igual
-        const ultimo = fetch('/api/estaciones').then(r => r.ok ? r.json() : []).catch(() => [])
-          .then(l => (l.find(e => normalizar(e.nombre) === pedida) || {}).temp_c);
-        const r = await fetch(`/api/viento/${encodeURIComponent(pedida)}?horas=${HORAS}`);
-        if (!r.ok) throw new Error(`error ${r.status}`);
-        const d = await r.json();
-        const temp = await ultimo;
-        if (pedida !== elegida) return;          // se eligió otra mientras cargaba
-        // solo las mediciones con viento, ráfaga y dirección (con calma no hay dirección)
-        const ok = d.t.map((_, i) => i).filter(i => d.medio[i] > 0 && d.racha[i] != null && d.dir[i] != null);
-        datos = { altura: d.altura, temp, todo: { t: d.t, medio: d.medio, racha: d.racha, dir: d.dir }, t: ok.map(i => d.t[i]), medio: ok.map(i => d.medio[i]),
-                  racha: ok.map(i => d.racha[i]), dir: ok.map(i => d.dir[i]) };
-        $('error').hidden = true;
-      } catch (e) {
-        if (pedida !== elegida) return;
-        datos = datos || { t: [], medio: [], racha: [], dir: [] };
-        $('error').hidden = false;
-        $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
-      }
-      $('grafico').classList.remove('cargando');
-      dibujar();
-    }
+    // ---------- panel: selector de estación + rosa + gráfico de abajo ----------
+    function crearPanel(n, elegida) {
+      const raiz = document.getElementById('panel' + n);
+      raiz.innerHTML = `
+        <div class="controles"><fieldset class="estaciones" data-id="estaciones"><legend>Estación</legend></fieldset></div>
+        <div class="card">
+          <div class="titulo-est" data-id="titulo"></div>
+          <div class="leyenda arriba"><span><i style="background: #2f9e44"></i><span class="hace" data-id="hace"></span><span class="temp" data-id="temp"></span></span></div>
+          <div class="grafico" data-id="grafico">
+            <svg data-id="svg" tabindex="0" role="img" aria-label="Rosa de vientos"></svg>
+            <!-- en el lugar del rótulo del gráfico de abajo; dibujar() lo posiciona -->
+            <div class="unidad sel-abajo" data-id="selAbajo" role="radiogroup" aria-label="Gráfico de abajo" hidden>
+              <label><input type="radio" name="abajo${n}" value="razon">ráfaga/medio</label>
+              <label><input type="radio" name="abajo${n}" value="viento">intensidad</label>
+            </div>
+            <div class="tooltip" data-id="tooltip"></div>
+          </div>
+          <div class="leyenda">
+            <span><i style="background: linear-gradient(90deg, #d5e0ec, #3b6ea5)"></i>últimas 2 horas</span>
+            <span><i style="background: #e4572e"></i>últimos 5 minutos</span>
+          </div>
+          <div class="error" data-id="error" hidden></div>
+        </div>`;
+      const $ = id => raiz.querySelector(`[data-id="${id}"]`);
+      let datos = null;                 // mediciones con viento de la elegida
+      let vista = null, idx = null;
 
-    // ---------- gráfico ----------
-    function dibujar() {
+      for (const e of estaciones) {
+        const lab = nodo('label', { className: 'chk' }, $('estaciones'));
+        const inp = nodo('input', { type: 'radio', name: 'estacion' + n, checked: e.clave === elegida }, lab);
+        lab.appendChild(document.createTextNode(e.nombre));
+        inp.addEventListener('change', () => { elegida = e.clave; datos = null; idx = null; escribirURL(); dibujar(); cargar(); });
+      }
+
+      // ---------- datos ----------
+      async function cargar() {
+        const pedida = elegida;
+        $('grafico').classList.add('cargando');
+        try {
+          // la temperatura sale del último dato de /api/estaciones; si falla, la rosa se muestra igual
+          const ultimo = fetch('/api/estaciones').then(r => r.ok ? r.json() : []).catch(() => [])
+            .then(l => (l.find(e => normalizar(e.nombre) === pedida) || {}).temp_c);
+          const r = await fetch(`/api/viento/${encodeURIComponent(pedida)}?horas=${HORAS}`);
+          if (!r.ok) throw new Error(`error ${r.status}`);
+          const d = await r.json();
+          const temp = await ultimo;
+          if (pedida !== elegida) return;          // se eligió otra mientras cargaba
+          // solo las mediciones con viento, ráfaga y dirección (con calma no hay dirección)
+          const ok = d.t.map((_, i) => i).filter(i => d.medio[i] > 0 && d.racha[i] != null && d.dir[i] != null);
+          datos = { altura: d.altura, temp, todo: { t: d.t, medio: d.medio, racha: d.racha, dir: d.dir }, t: ok.map(i => d.t[i]), medio: ok.map(i => d.medio[i]),
+                    racha: ok.map(i => d.racha[i]), dir: ok.map(i => d.dir[i]) };
+          $('error').hidden = true;
+        } catch (e) {
+          if (pedida !== elegida) return;
+          datos = datos || { t: [], medio: [], racha: [], dir: [] };
+          $('error').hidden = false;
+          $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
+        }
+        $('grafico').classList.remove('cargando');
+        dibujar();
+      }
+
+      // ---------- gráfico ----------
+      function dibujar() {
+        const svg = $('svg');
+        svg.replaceChildren();
+        $('tooltip').style.display = 'none';
+        vista = null;
+        $('selAbajo').hidden = true;
+        const est = estaciones.find(e => e.clave === elegida);
+        $('titulo').replaceChildren(document.createTextNode(est ? est.nombre : ''));
+        if (datos && datos.altura) nodo('span', { textContent: `${datos.altura} msnm` }, $('titulo'));
+
+        // rosa arriba, razón ráfaga/medio abajo; coordenadas fijas, el SVG se escala al ancho
+        const ancho = 520, R = 220, cx = ancho / 2, cy = R + 24;
+        // lugar para el selector (unos 24 px reales) entre la rosa y el gráfico de abajo:
+        // el SVG se achica en el celular, así que en unidades del SVG el hueco crece
+        const esc = (svg.getBoundingClientRect().width || ancho) / ancho;
+        const hueco = Math.max(28, 30 / esc);
+        const arribaRazon = cy + R + 24 + hueco, Hr = 70, Hv = 90, entre = 26, Hd = 80;
+        const alto = arribaRazon + (abajo === 'viento' ? Hv + entre + Hd : Hr) + 8;
+        const izq = abajo === 'viento' ? 10 : 30, der = abajo === 'viento' ? ancho - 34 : ancho - 10;
+        svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+
+        const u = UNIDADES[unidad];
+        const n = datos ? datos.t.length : 0;
+        const cr = $('hace');
+        if (n) { cr.dataset.t = datos.t[n - 1]; cr.title = `último dato ${fmtHoraSeg.format(datos.t[n - 1] * 1000)}`; tic(); }
+        else { delete cr.dataset.t; cr.textContent = ''; }
+        $('temp').textContent = datos && datos.temp != null ? `${datos.temp.toFixed(1)} °C` : '';
+        if (!n) {
+          el('text', { x: cx, y: cy, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent =
+            datos ? `Sin viento en las últimas ${HORAS} horas` : 'Cargando…';
+          svg.setAttribute('aria-label', 'Rosa de vientos sin datos');
+          return;
+        }
+
+        const racha = datos.racha.map(v => v * u.f), medio = datos.medio.map(v => v * u.f);
+        const paso = pasoAnillo(Math.max(...racha));
+        const tope = Math.max(paso, Math.ceil(Math.max(...racha) / paso - 1e-9) * paso);
+        const k = R / (tope * 1.06);                 // px por unidad de velocidad
+        // ángulo = de dónde viene el viento (0 = norte, horario); distancia = ráfaga
+        const pos = i => {
+          const a = datos.dir[i] * Math.PI / 180;
+          return [cx + racha[i] * k * Math.sin(a), cy - racha[i] * k * Math.cos(a)];
+        };
+
+        // ejes, anillos y puntos cardinales
+        el('line', { x1: cx - tope * k, x2: cx + tope * k, y1: cy, y2: cy, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
+        el('line', { x1: cx, x2: cx, y1: cy - tope * k, y2: cy + tope * k, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
+        for (let r = paso; r <= tope + 1e-9; r += paso) {
+          el('circle', { cx, cy, r: r * k, fill: 'none', stroke: '#b8b8b8', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg);
+          // el número va sobre el eje del este, pegado por dentro al círculo
+          el('text', { x: cx + r * k - 3, y: cy - 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = +r.toFixed(2);
+        }
+        for (const [c, dx, dy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['O', -1, 0]])
+          el('text', { x: cx + dx * (tope * k + 12), y: cy + dy * (tope * k + 12) + 4, 'text-anchor': 'middle', class: 'cardinal' }, svg).textContent = c;
+
+        // puntos: los viejos se desvanecen; rojos los últimos 5 min; verde el último (los nuevos van encima)
+        const t0 = datos.t[0], tN = datos.t[n - 1], span = Math.max(1, tN - t0);
+        const g = el('g', {}, svg);
+        for (let i = 0; i < n; i++) {
+          if (tN - datos.t[i] < RECIENTES_S) continue;
+          const [x, y] = pos(i);
+          el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 4.5, fill: 'var(--pasado)', 'fill-opacity': Math.exp(K_ALPHA * ((datos.t[i] - t0) / span - 1)).toFixed(3) }, g);
+        }
+        for (let i = 0; i < n - 1; i++) {
+          if (tN - datos.t[i] >= RECIENTES_S) continue;
+          const [x, y] = pos(i);
+          el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 5.5, fill: 'var(--reciente)', stroke: '#fff', 'stroke-width': 1 }, g);
+        }
+        const [xu, yu] = pos(n - 1);
+        el('circle', { cx: xu, cy: yu, r: 8, fill: 'var(--ultimo)', stroke: '#fff', 'stroke-width': 2 }, g);
+
+        const raz = datos.racha.map((v, i) => v / datos.medio[i]);
+        // el selector del gráfico de abajo ocupa el lugar del rótulo (en % del SVG, que se escala al ancho)
+        const sel = $('selAbajo');
+        sel.hidden = false;
+        sel.style.left = (izq / ancho * 100) + '%';
+        sel.style.top = ((arribaRazon - 4) / alto * 100) + '%';   // abajo del selector, 4 unidades sobre el gráfico
+        let xr, tIni = t0, tFin = tN, yCruz1 = arribaRazon, yCruz2;
+        if (abajo === 'razon') {
+          // razón ráfaga / medio en el tiempo, con grilla cada 0.5
+          const lo = Math.floor(Math.min(...raz) * 2) / 2;
+          const hi = Math.max(lo + 0.5, Math.ceil(Math.max(...raz) * 2) / 2);
+          xr = t => izq + (t - t0) / span * (der - izq);
+          const yr = v => arribaRazon + Hr - (v - lo) / (hi - lo) * Hr;
+          for (let v = lo; v <= hi + 1e-9; v += 0.5) {
+            const yy = Math.round(yr(v)) + 0.5;
+            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+            if (v === lo || v + 0.5 > hi + 1e-9) el('text', { x: izq - 6, y: yr(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
+          }
+          el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(t0 * 1000)} – ${fmtHora.format(tN * 1000)}`;
+          // la línea se corta donde faltan datos (más de 3 veces el paso habitual, mínimo 2 min), como en /
+          const difs = datos.t.slice(1).map((t, i) => t - datos.t[i]).sort((p, q) => p - q);
+          const hueco = Math.max(3 * (difs[Math.floor(difs.length / 2)] || 60), 120);
+          el('path', { d: raz.map((v, i) => (i && datos.t[i] - datos.t[i - 1] <= hueco ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1)).join(''),
+                       fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
+          yCruz2 = arribaRazon + Hr;
+        } else {
+          // igual que en /: viento medio y ráfaga (área) arriba, dirección (puntos) abajo, las últimas 2 horas
+          tFin = Date.now() / 1000; tIni = tFin - HORAS * 3600;
+          const Wp = der - izq, pasoT = Math.ceil((tFin - tIni) / (Wp / 2)), nb = Math.ceil((tFin - tIni) / pasoT);
+          const g2 = agrupar(datos.todo, tIni, pasoT, nb, u.f);
+          const vmax = Math.max(u.nombre === 'nudos' ? 5 : 10, ...g2.racha.concat(g2.medio).filter(v => v != null));
+          const pY = pasoLindo(vmax, 3), ymax = Math.ceil(vmax / pY - 1e-9) * pY;
+          xr = t => izq + (t - tIni) / (tFin - tIni) * Wp;
+          const yv = v => arribaRazon + Hv - v / ymax * Hv;
+          const yd0 = arribaRazon + Hv + entre;
+          // los grados crecen hacia arriba: de abajo a arriba S, O, N, E, S
+          const yd = gr => yd0 + Hd - ((gr - 180) % 360 + 360) % 360 / 360 * Hd;
+          const tb = bb => tIni + (bb + 0.5) * pasoT;
+          const etiq = der + 6;
+          ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
+            const yy = yd0 + i / 4 * Hd;
+            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+            el('text', { x: etiq, y: yy + 4, class: 'tick' }, svg).textContent = c;
+          });
+          for (let v = 0; v <= ymax + 1e-9; v += pY) {
+            const yy = Math.round(yv(v)) + 0.5;
+            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+            el('text', { x: etiq, y: yv(v) + 4, class: 'tick' }, svg).textContent = String(+v.toFixed(2));
+          }
+          for (const t of ticksTiempo(tIni, tFin, Wp)) {
+            el('line', { x1: xr(t), x2: xr(t), y1: arribaRazon + Hv, y2: arribaRazon + Hv + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+            el('line', { x1: xr(t), x2: xr(t), y1: yd0 - 4, y2: yd0, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+            el('text', { x: Math.min(Math.max(xr(t), 18), ancho - 18), y: arribaRazon + Hv + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
+          }
+          // área entre el medio y la ráfaga, cortada donde faltan datos
+          const hueco = Math.max(3 * pasoT, 3 * g2.nativo, 120);
+          const tramos = []; let tramo = null, antes = null;
+          g2.racha.forEach((v, bb) => {
+            if (v == null || g2.medio[bb] == null) return;
+            const t = tb(bb);
+            if (!tramo || t - antes > hueco) tramos.push(tramo = []);
+            tramo.push(bb); antes = t;
+          });
+          const P = (bb, v) => xr(tb(bb)).toFixed(1) + ',' + yv(v).toFixed(1);
+          el('path', { d: tramos.map(bs => 'M' + bs.map(bb => P(bb, g2.racha[bb])).join('L') + 'L' + bs.slice().reverse().map(bb => P(bb, g2.medio[bb])).join('L') + 'Z').join(''),
+                       fill: 'var(--pasado)', 'fill-opacity': 0.35, stroke: 'var(--pasado)', 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
+          const gd = el('g', { fill: 'var(--pasado)' }, svg);
+          g2.dir.forEach((gr, bb) => { if (gr != null) el('circle', { cx: xr(tb(bb)).toFixed(1), cy: yd(gr).toFixed(1), r: 1.5 }, gd); });
+          yCruz2 = yd0 + Hd;
+        }
+
+        // capa de hover: anillo sobre el punto y línea vertical en la razón
+        const capa = el('g', { visibility: 'hidden' }, svg);
+        const anillo = el('circle', { r: 9, fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2 }, capa);
+        const cruz = el('line', { y1: yCruz1, y2: yCruz2, stroke: 'var(--text-secondary)', 'stroke-width': 1 }, capa);
+        vista = { n, pos, xr, raz, racha, medio, capa, anillo, cruz, arribaRazon, izq, der, ancho, t0: tIni, span: tFin - tIni };
+
+        svg.setAttribute('aria-label', `Rosa de vientos de ${est.nombre}, últimas ${HORAS} horas. Último dato: ráfaga ${num(racha[n - 1])} ${u.nombre} del ${cardinal(datos.dir[n - 1])}. Usá las flechas para recorrer las mediciones.`);
+        if (idx != null) marcar(Math.min(idx, n - 1));
+      }
+
+      function marcar(i) {
+        if (!vista) return;
+        idx = i;
+        const { pos, xr, raz, racha, medio, capa, anillo, cruz } = vista;
+        const [x, y] = pos(i);
+        anillo.setAttribute('cx', x); anillo.setAttribute('cy', y);
+        cruz.setAttribute('x1', xr(datos.t[i])); cruz.setAttribute('x2', xr(datos.t[i]));
+        capa.setAttribute('visibility', 'visible');
+
+        const tip = $('tooltip'), u = UNIDADES[unidad].nombre;
+        tip.replaceChildren();
+        nodo('div', { className: 'h', textContent: fmtHoraSeg.format(datos.t[i] * 1000) }, tip);
+        const tabla = nodo('table', {}, tip);
+        for (const [nom, v] of [['ráfaga', `${num(racha[i])} ${u}`], ['medio', `${num(medio[i])} ${u}`],
+                                ['dirección', `${cardinal(datos.dir[i])} ${Math.round(datos.dir[i])}°`], ['ráfaga / medio', raz[i].toFixed(2)]]) {
+          const tr = nodo('tr', {}, tabla);
+          nodo('td', { textContent: nom }, tr);
+          nodo('b', { textContent: v }, nodo('td', {}, tr));
+        }
+        tip.style.display = 'block';
+        // arriba, del lado opuesto al punto para no taparlo
+        const caja = $('grafico').clientWidth, esc = caja / vista.ancho;
+        tip.style.top = '0px';
+        tip.style.left = (x * esc > caja / 2 ? 0 : caja - tip.offsetWidth) + 'px';
+      }
+
+      function ocultar() {
+        idx = null;
+        if (vista) vista.capa.setAttribute('visibility', 'hidden');
+        $('tooltip').style.display = 'none';
+      }
+
       const svg = $('svg');
-      svg.replaceChildren();
-      $('tooltip').style.display = 'none';
-      vista = null;
-      $('selAbajo').hidden = true;
-      const est = estaciones.find(e => e.clave === elegida);
-      $('titulo').replaceChildren(document.createTextNode(est ? est.nombre : ''));
-      if (datos && datos.altura) nodo('span', { textContent: `${datos.altura} msnm` }, $('titulo'));
-
-      // rosa arriba, razón ráfaga/medio abajo; coordenadas fijas, el SVG se escala al ancho
-      const ancho = 520, R = 220, cx = ancho / 2, cy = R + 24;
-      const arribaRazon = cy + R + 52, Hr = 70, Hv = 90, entre = 26, Hd = 80;
-      const alto = arribaRazon + (abajo === 'viento' ? Hv + entre + Hd : Hr) + 8;
-      const izq = abajo === 'viento' ? 10 : 30, der = abajo === 'viento' ? ancho - 34 : ancho - 10;
-      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
-
-      const u = UNIDADES[unidad];
-      const n = datos ? datos.t.length : 0;
-      const cr = $('hace');
-      if (n) { cr.dataset.t = datos.t[n - 1]; cr.title = `último dato ${fmtHoraSeg.format(datos.t[n - 1] * 1000)}`; tic(); }
-      else { delete cr.dataset.t; cr.textContent = ''; }
-      $('temp').textContent = datos && datos.temp != null ? `${datos.temp.toFixed(1)} °C` : '';
-      if (!n) {
-        el('text', { x: cx, y: cy, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent =
-          datos ? `Sin viento en las últimas ${HORAS} horas` : 'Cargando…';
-        svg.setAttribute('aria-label', 'Rosa de vientos sin datos');
-        return;
-      }
-
-      const racha = datos.racha.map(v => v * u.f), medio = datos.medio.map(v => v * u.f);
-      const paso = pasoAnillo(Math.max(...racha));
-      const tope = Math.max(paso, Math.ceil(Math.max(...racha) / paso - 1e-9) * paso);
-      const k = R / (tope * 1.06);                 // px por unidad de velocidad
-      // ángulo = de dónde viene el viento (0 = norte, horario); distancia = ráfaga
-      const pos = i => {
-        const a = datos.dir[i] * Math.PI / 180;
-        return [cx + racha[i] * k * Math.sin(a), cy - racha[i] * k * Math.cos(a)];
+      const alMover = e => {
+        if (!vista) return;
+        const r = svg.getBoundingClientRect(), esc = vista.ancho / r.width;
+        const px = (e.clientX - r.left) * esc, py = (e.clientY - r.top) * esc;
+        let mejor = null;
+        if (py >= vista.arribaRazon - 10) {
+          // en el panel de abajo: la medición más cercana en el tiempo
+          const t = vista.t0 + (px - vista.izq) / (vista.der - vista.izq) * vista.span;
+          let dmin = Infinity;
+          datos.t.forEach((ti, i) => { const d = Math.abs(ti - t); if (d < dmin) { dmin = d; mejor = i; } });
+        } else {
+          // en la rosa: el punto más cercano a menos de 16 px (si hay varios encima, el más nuevo)
+          let dmin = 16 * 16;
+          for (let i = 0; i < vista.n; i++) {
+            const [x, y] = vista.pos(i), d = (x - px) ** 2 + (y - py) ** 2;
+            if (d <= dmin) { dmin = d; mejor = i; }
+          }
+        }
+        mejor == null ? ocultar() : marcar(mejor);
       };
+      svg.addEventListener('pointermove', alMover);
+      svg.addEventListener('pointerdown', alMover);
+      svg.addEventListener('pointerleave', ocultar);
+      svg.addEventListener('blur', ocultar);
+      svg.addEventListener('keydown', e => {
+        if (!vista) return;
+        const ult = vista.n - 1, salto = e.shiftKey ? 20 : 1;
+        let i = idx == null ? ult : idx;
+        if (e.key === 'ArrowLeft') i = Math.max(0, i - salto);
+        else if (e.key === 'ArrowRight') i = Math.min(ult, i + salto);
+        else if (e.key === 'Home') i = 0;
+        else if (e.key === 'End') i = ult;
+        else if (e.key === 'Escape') return ocultar();
+        else return;
+        e.preventDefault();
+        marcar(i);
+      });
 
-      // ejes, anillos y puntos cardinales
-      el('line', { x1: cx - tope * k, x2: cx + tope * k, y1: cy, y2: cy, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
-      el('line', { x1: cx, x2: cx, y1: cy - tope * k, y2: cy + tope * k, stroke: '#dcdcdc', 'stroke-width': 1 }, svg);
-      for (let r = paso; r <= tope + 1e-9; r += paso) {
-        el('circle', { cx, cy, r: r * k, fill: 'none', stroke: '#b8b8b8', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg);
-        // el número va sobre el eje del este, pegado por dentro al círculo
-        el('text', { x: cx + r * k - 3, y: cy - 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = +r.toFixed(2);
-      }
-      for (const [c, dx, dy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['O', -1, 0]])
-        el('text', { x: cx + dx * (tope * k + 12), y: cy + dy * (tope * k + 12) + 4, 'text-anchor': 'middle', class: 'cardinal' }, svg).textContent = c;
+      // el gráfico de abajo es el mismo en los dos paneles
+      const opciones = raiz.querySelectorAll('.sel-abajo input');
+      const marcarAbajo = () => { for (const inp of opciones) inp.checked = inp.value === abajo; };
+      marcarAbajo();
+      for (const inp of opciones) inp.addEventListener('change', () => {
+        abajo = inp.value;
+        try { localStorage.setItem('rosas_abajo', abajo); } catch (e) {}
+        for (const p of paneles) p.marcarAbajo();
+        for (const p of visibles()) p.dibujar();
+      });
 
-      // puntos: los viejos se desvanecen; rojos los últimos 5 min; verde el último (los nuevos van encima)
-      const t0 = datos.t[0], tN = datos.t[n - 1], span = Math.max(1, tN - t0);
-      const g = el('g', {}, svg);
-      for (let i = 0; i < n; i++) {
-        if (tN - datos.t[i] < RECIENTES_S) continue;
-        const [x, y] = pos(i);
-        el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 4.5, fill: 'var(--pasado)', 'fill-opacity': Math.exp(K_ALPHA * ((datos.t[i] - t0) / span - 1)).toFixed(3) }, g);
-      }
-      for (let i = 0; i < n - 1; i++) {
-        if (tN - datos.t[i] >= RECIENTES_S) continue;
-        const [x, y] = pos(i);
-        el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 5.5, fill: 'var(--reciente)', stroke: '#fff', 'stroke-width': 1 }, g);
-      }
-      const [xu, yu] = pos(n - 1);
-      el('circle', { cx: xu, cy: yu, r: 8, fill: 'var(--ultimo)', stroke: '#fff', 'stroke-width': 2 }, g);
-
-      const raz = datos.racha.map((v, i) => v / datos.medio[i]);
-      // el selector del gráfico de abajo ocupa el lugar del rótulo (en % del SVG, que se escala al ancho)
-      const sel = $('selAbajo');
-      sel.hidden = false;
-      sel.style.left = (izq / ancho * 100) + '%';
-      sel.style.top = ((arribaRazon - 28) / alto * 100) + '%';
-      let xr, tIni = t0, tFin = tN, yCruz1 = arribaRazon, yCruz2;
-      if (abajo === 'razon') {
-        // razón ráfaga / medio en el tiempo, con grilla cada 0.5
-        const lo = Math.floor(Math.min(...raz) * 2) / 2;
-        const hi = Math.max(lo + 0.5, Math.ceil(Math.max(...raz) * 2) / 2);
-        xr = t => izq + (t - t0) / span * (der - izq);
-        const yr = v => arribaRazon + Hr - (v - lo) / (hi - lo) * Hr;
-        for (let v = lo; v <= hi + 1e-9; v += 0.5) {
-          const yy = Math.round(yr(v)) + 0.5;
-          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-          if (v === lo || v + 0.5 > hi + 1e-9) el('text', { x: izq - 6, y: yr(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
-        }
-        el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(t0 * 1000)} – ${fmtHora.format(tN * 1000)}`;
-        // la línea se corta donde faltan datos (más de 3 veces el paso habitual, mínimo 2 min), como en /
-        const difs = datos.t.slice(1).map((t, i) => t - datos.t[i]).sort((p, q) => p - q);
-        const hueco = Math.max(3 * (difs[Math.floor(difs.length / 2)] || 60), 120);
-        el('path', { d: raz.map((v, i) => (i && datos.t[i] - datos.t[i - 1] <= hueco ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1)).join(''),
-                     fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
-        yCruz2 = arribaRazon + Hr;
-      } else {
-        // igual que en /: viento medio y ráfaga (área) arriba, dirección (puntos) abajo, las últimas 2 horas
-        tFin = Date.now() / 1000; tIni = tFin - HORAS * 3600;
-        const Wp = der - izq, pasoT = Math.ceil((tFin - tIni) / (Wp / 2)), nb = Math.ceil((tFin - tIni) / pasoT);
-        const g2 = agrupar(datos.todo, tIni, pasoT, nb, u.f);
-        const vmax = Math.max(u.nombre === 'nudos' ? 5 : 10, ...g2.racha.concat(g2.medio).filter(v => v != null));
-        const pY = pasoLindo(vmax, 3), ymax = Math.ceil(vmax / pY - 1e-9) * pY;
-        xr = t => izq + (t - tIni) / (tFin - tIni) * Wp;
-        const yv = v => arribaRazon + Hv - v / ymax * Hv;
-        const yd0 = arribaRazon + Hv + entre;
-        // los grados crecen hacia arriba: de abajo a arriba S, O, N, E, S
-        const yd = gr => yd0 + Hd - ((gr - 180) % 360 + 360) % 360 / 360 * Hd;
-        const tb = bb => tIni + (bb + 0.5) * pasoT;
-        const etiq = der + 6;
-        ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
-          const yy = yd0 + i / 4 * Hd;
-          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-          el('text', { x: etiq, y: yy + 4, class: 'tick' }, svg).textContent = c;
-        });
-        for (let v = 0; v <= ymax + 1e-9; v += pY) {
-          const yy = Math.round(yv(v)) + 0.5;
-          el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-          el('text', { x: etiq, y: yv(v) + 4, class: 'tick' }, svg).textContent = String(+v.toFixed(2));
-        }
-        for (const t of ticksTiempo(tIni, tFin, Wp)) {
-          el('line', { x1: xr(t), x2: xr(t), y1: arribaRazon + Hv, y2: arribaRazon + Hv + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-          el('line', { x1: xr(t), x2: xr(t), y1: yd0 - 4, y2: yd0, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-          el('text', { x: Math.min(Math.max(xr(t), 18), ancho - 18), y: arribaRazon + Hv + entre / 2 + 4, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = fmtHora.format(t * 1000);
-        }
-        // área entre el medio y la ráfaga, cortada donde faltan datos
-        const hueco = Math.max(3 * pasoT, 3 * g2.nativo, 120);
-        const tramos = []; let tramo = null, antes = null;
-        g2.racha.forEach((v, bb) => {
-          if (v == null || g2.medio[bb] == null) return;
-          const t = tb(bb);
-          if (!tramo || t - antes > hueco) tramos.push(tramo = []);
-          tramo.push(bb); antes = t;
-        });
-        const P = (bb, v) => xr(tb(bb)).toFixed(1) + ',' + yv(v).toFixed(1);
-        el('path', { d: tramos.map(bs => 'M' + bs.map(bb => P(bb, g2.racha[bb])).join('L') + 'L' + bs.slice().reverse().map(bb => P(bb, g2.medio[bb])).join('L') + 'Z').join(''),
-                     fill: 'var(--pasado)', 'fill-opacity': 0.35, stroke: 'var(--pasado)', 'stroke-opacity': 0.6, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
-        const gd = el('g', { fill: 'var(--pasado)' }, svg);
-        g2.dir.forEach((gr, bb) => { if (gr != null) el('circle', { cx: xr(tb(bb)).toFixed(1), cy: yd(gr).toFixed(1), r: 1.5 }, gd); });
-        yCruz2 = yd0 + Hd;
-      }
-
-      // capa de hover: anillo sobre el punto y línea vertical en la razón
-      const capa = el('g', { visibility: 'hidden' }, svg);
-      const anillo = el('circle', { r: 9, fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2 }, capa);
-      const cruz = el('line', { y1: yCruz1, y2: yCruz2, stroke: 'var(--text-secondary)', 'stroke-width': 1 }, capa);
-      vista = { n, pos, xr, raz, racha, medio, capa, anillo, cruz, arribaRazon, izq, der, ancho, t0: tIni, span: tFin - tIni };
-
-      svg.setAttribute('aria-label', `Rosa de vientos de ${est.nombre}, últimas ${HORAS} horas. Último dato: ráfaga ${num(racha[n - 1])} ${u.nombre} del ${cardinal(datos.dir[n - 1])}. Usá las flechas para recorrer las mediciones.`);
-      if (idx != null) marcar(Math.min(idx, n - 1));
+      return { get elegida() { return elegida; }, cargar, dibujar, marcarAbajo };
     }
 
-    function marcar(i) {
-      if (!vista) return;
-      idx = i;
-      const { pos, xr, raz, racha, medio, capa, anillo, cruz } = vista;
-      const [x, y] = pos(i);
-      anillo.setAttribute('cx', x); anillo.setAttribute('cy', y);
-      cruz.setAttribute('x1', xr(datos.t[i])); cruz.setAttribute('x2', xr(datos.t[i]));
-      capa.setAttribute('visibility', 'visible');
+    const dibujarTodo = () => visibles().forEach(p => p.dibujar());
+    const cargarTodo = () => visibles().forEach(p => p.cargar());
 
-      const tip = $('tooltip'), u = UNIDADES[unidad].nombre;
-      tip.replaceChildren();
-      nodo('div', { className: 'h', textContent: fmtHoraSeg.format(datos.t[i] * 1000) }, tip);
-      const tabla = nodo('table', {}, tip);
-      for (const [nom, v] of [['ráfaga', `${num(racha[i])} ${u}`], ['medio', `${num(medio[i])} ${u}`],
-                              ['dirección', `${cardinal(datos.dir[i])} ${Math.round(datos.dir[i])}°`], ['ráfaga / medio', raz[i].toFixed(2)]]) {
-        const tr = nodo('tr', {}, tabla);
-        nodo('td', { textContent: nom }, tr);
-        nodo('b', { textContent: v }, nodo('td', {}, tr));
-      }
-      tip.style.display = 'block';
-      // arriba, del lado opuesto al punto para no taparlo
-      const caja = $('grafico').clientWidth, esc = caja / vista.ancho;
-      tip.style.top = '0px';
-      tip.style.left = (x * esc > caja / 2 ? 0 : caja - tip.offsetWidth) + 'px';
-    }
-
-    function ocultar() {
-      idx = null;
-      if (vista) vista.capa.setAttribute('visibility', 'hidden');
-      $('tooltip').style.display = 'none';
-    }
-
-    const svg = $('svg');
-    const alMover = e => {
-      if (!vista) return;
-      const r = svg.getBoundingClientRect(), esc = vista.ancho / r.width;
-      const px = (e.clientX - r.left) * esc, py = (e.clientY - r.top) * esc;
-      let mejor = null;
-      if (py >= vista.arribaRazon - 10) {
-        // en el panel de abajo: la medición más cercana en el tiempo
-        const t = vista.t0 + (px - vista.izq) / (vista.der - vista.izq) * vista.span;
-        let dmin = Infinity;
-        datos.t.forEach((ti, i) => { const d = Math.abs(ti - t); if (d < dmin) { dmin = d; mejor = i; } });
-      } else {
-        // en la rosa: el punto más cercano a menos de 16 px (si hay varios encima, el más nuevo)
-        let dmin = 16 * 16;
-        for (let i = 0; i < vista.n; i++) {
-          const [x, y] = vista.pos(i), d = (x - px) ** 2 + (y - py) ** 2;
-          if (d <= dmin) { dmin = d; mejor = i; }
-        }
-      }
-      mejor == null ? ocultar() : marcar(mejor);
-    };
-    svg.addEventListener('pointermove', alMover);
-    svg.addEventListener('pointerdown', alMover);
-    svg.addEventListener('pointerleave', ocultar);
-    svg.addEventListener('blur', ocultar);
-    svg.addEventListener('keydown', e => {
-      if (!vista) return;
-      const ult = vista.n - 1, salto = e.shiftKey ? 20 : 1;
-      let i = idx == null ? ult : idx;
-      if (e.key === 'ArrowLeft') i = Math.max(0, i - salto);
-      else if (e.key === 'ArrowRight') i = Math.min(ult, i + salto);
-      else if (e.key === 'Home') i = 0;
-      else if (e.key === 'End') i = ult;
-      else if (e.key === 'Escape') return ocultar();
-      else return;
-      e.preventDefault();
-      marcar(i);
-    });
-
-    for (const inp of document.querySelectorAll('input[name="abajo"]')) {
-      inp.checked = inp.value === abajo;
-      inp.addEventListener('change', () => { abajo = inp.value; try { localStorage.setItem('rosas_abajo', abajo); } catch (e) {} dibujar(); });
-    }
+    // al cambiar el ancho cambia la escala del SVG y con ella el lugar del selector
+    let anchoPrevio = innerWidth;
+    addEventListener('resize', () => { if (innerWidth !== anchoPrevio) { anchoPrevio = innerWidth; dibujarTodo(); } });
+    ancha.addEventListener('change', () => { escribirURL(); cargarTodo(); });
     for (const inp of document.querySelectorAll('input[name="unidad"]')) {
       inp.checked = inp.value === unidad;
-      inp.addEventListener('change', () => { unidad = inp.value; localStorage.setItem('unidad', unidad); dibujar(); });
+      inp.addEventListener('change', () => { unidad = inp.value; localStorage.setItem('unidad', unidad); dibujarTodo(); });
     }
 
     // ---------- arranque ----------
-    cargarEstaciones().then(cargar);
-    setInterval(() => { if (!document.hidden) cargar(); }, REFRESCO_MS);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+    cargarEstaciones().then(cargarTodo);
+    setInterval(() => { if (!document.hidden) cargarTodo(); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargarTodo(); });
   </script>
 
   <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
-
-  <script>
-    // las tres secciones comparten ?estaciones=: se pasa al cambiar de sección
-    document.querySelectorAll('.nav a').forEach(a =>
-      a.addEventListener('click', () => { a.search = location.search; }));
-  </script>
 
 </body>
 </html>

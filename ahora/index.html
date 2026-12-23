@@ -3,127 +3,219 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BariMet — Red meteorológica Bariloche</title>
+  <title>Ahora — BariMet</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
-    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.5rem; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem;
+              display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
     .header h1 { font-size: 22px; font-weight: 500; }
-    .header p { font-size: 14px; color: #888780; margin-top: 4px; }
-    .header nav { display: flex; gap: 14px; margin-top: 8px; }
-    .header nav a { font-size: 13px; color: #55534d; text-decoration: none; }
-    .header nav a:hover { text-decoration: underline; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
 
-    #stations { display: flex; flex-direction: column; gap: 8px; }
-
-    .station-card {
-      display: flex; flex-direction: column; gap: 6px;
-      padding: 10px 14px;
-      background: #fff; border: 1px solid #e0dfd8; border-radius: 10px;
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --grid: #ecebe6;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      max-width: 1050px; margin: 0 auto;
     }
-    .station-header { display: flex; align-items: center; gap: 10px; }
-    .station-data { display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; margin-left: -16px; }
-    .station-data > .temp-hum { flex: 0 0 auto; }
-    .station-data > .temp-hum .metric-value { width: 60px; text-align: right; }
-    .station-data > :nth-child(2) { flex: 0 0 80px; text-align: right; }
-    .station-data > :nth-child(3) { flex: 0 1 auto; }
-    .station-data > :nth-child(4) { flex: 1 1 auto; min-width: 0; overflow: hidden; }
-    .station-name { font-size: 15px; font-weight: 500; width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .altura { font-size: 12px; color: #888780; width: 9ch; white-space: nowrap; }
+    .controles { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+    /* selector de unidad, igual que en / (comparten localStorage) */
+    .unidad { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
+    .unidad label { padding: 5px 12px; cursor: pointer; user-select: none; color: var(--text-secondary); }
+    .unidad input { position: absolute; opacity: 0; pointer-events: none; }
+    .unidad label:has(input:checked) { background: var(--text-primary); color: var(--surface-1); }
+    .unidad label:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: -2px; }
 
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #5DCAA5; flex-shrink: 0; }
-    .dot.offline { background: #F09595; }
-
-    .metric-value { font-size: 15px; font-weight: 500; white-space: nowrap; }
-    .temp-num  { font-variant-numeric: tabular-nums; }
-    .wind-num  { font-size: 10px; font-variant-numeric: tabular-nums; }
-    .sol-num   { display: inline-block; min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
-    .pres-num  { display: inline-block; min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
-    .metric-unit { font-size: 12px; color: #888780; font-weight: 400; }
-
-
-    .temp-hum { display: inline-flex; align-items: center; gap: 3px; }
-    .hum-vbar { width: 5px; height: 22px; background: #e0dfd8; border-radius: 99px; position: relative; overflow: hidden; flex-shrink: 0; }
-    .hum-vbar-fill { position: absolute; bottom: 0; left: 0; right: 0; background: #5DCAA5; border-radius: 99px; transition: height 0.4s ease; }
-    .hum-pct { display: none; }
-
-    .wind-arrow { display: inline-block; font-size: 15px; line-height: 1; margin: 0 4px; transition: transform 0.4s ease; }
-
-    .time-ago { font-size: 12px; color: #888780; white-space: nowrap; width: 4ch; display: inline-block; text-align: right; }
-    .uv-label { font-size: 11px; color: #888780; font-weight: 400; margin-right: 4px; }
-
-    .no-data { text-align: center; padding: 2rem; color: #888780; font-size: 14px; }
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 6px 4px 4px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th, td { padding: 9px 14px; text-align: right; }
+    th.est, td.nom, th.ult, td.hace { text-align: left; }
+    /* ráfaga y, al lado, más chico, el viento medio; el medio tiene ancho fijo para que las ráfagas queden alineadas */
+    td .medio { display: inline-block; min-width: 40px; margin-left: 6px; text-align: right; font-size: 12px; color: var(--text-secondary); }
+    th .chico { font-weight: 400; font-size: 11px; }
+    thead th { font-size: 12px; font-weight: 500; color: var(--text-secondary); vertical-align: bottom; border-bottom: 1px solid var(--border); }
+    thead th small { display: block; font-size: 11px; font-weight: 400; }
+    tbody tr + tr td { border-top: 1px solid var(--grid); }
+    tbody tr:hover td { background: #faf9f6; }
+    td { font-size: 15px; }
+    td.nom { font-weight: 500; }
+    td .sub { color: var(--text-secondary); font-weight: 400; }
+    td.lluvia.si { color: #2f7fd6; font-weight: 600; }
+    td.vacio, td .vacio { color: #b4b2a9; }
+    td.hace { font-size: 13px; color: var(--text-secondary); }
+    td.hace b { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; margin-right: 6px; vertical-align: baseline; }
+    td.hace.off b { background: #d63c3c; }
+    .nota { font-size: 12px; color: var(--text-secondary); margin-top: 10px; text-align: center; }
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; text-align: center; }
     .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) {
+      body { padding: 1rem; }
+      th, td { padding: 8px 9px; }
+      td { font-size: 14px; }
+      td.nom, th.est { position: sticky; left: 0; background: var(--surface-1); }
+    }
+    /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
+    .marca { display: flex; align-items: center; gap: 14px; }
+    .marca .unrn { display: block; line-height: 0; }
+    .marca .unrn img { height: 26px; width: auto; }
+    @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
   </style>
 </head>
 <body>
 
   <div class="header">
-    <h1>Barimet</h1>
-    <nav><a href="/">viento 24 h</a> · <a href="/vientos/">vientos</a></nav>
+    <div class="marca">
+      <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
+      <h1>Ahora</h1>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/" aria-current="page">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a></nav>
   </div>
 
-  <div id="stations">
-    <div class="no-data">Cargando datos...</div>
+  <div class="viz-root">
+    <div class="controles">
+      <div class="unidad" role="radiogroup" aria-label="Unidad de viento">
+        <label><input type="radio" name="unidad" value="kmh">km/h</label>
+        <label><input type="radio" name="unidad" value="kt">nudos</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th class="est">Estación</th>
+            <th>Temp<small>°C</small></th>
+            <th>Hum<small>%</small></th>
+            <th>Ráfaga <span class="chico">medio</span><small class="uv">km/h</small></th>
+            <th>Radiación<small>W/m²</small></th>
+            <th>Rain rate<small>mm/h</small></th>
+            <th class="ult">Transmitió</th>
+          </tr>
+        </thead>
+        <tbody id="filas"></tbody>
+      </table>
+    </div>
+    <div class="nota" id="nota"></div>
+    <div class="error" id="error" hidden></div>
   </div>
 
-  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank" style="color:#b4b2a9;text-decoration:none">visitas</a></div>
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank">visitas</a></div>
 
   <script>
-    const API = '/api/estaciones';
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const REFRESCO_MS = 10000;
+    const OFFLINE_S = 300;              // sin datos hace más de 5 min: punto rojo
+    const SIN_LLUVIA = ['ckite'];       // no miden lluvia
+    const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
+    let unidad = 'kmh';
+    try { if (localStorage.getItem('unidad') in UNIDADES) unidad = localStorage.getItem('unidad'); } catch (e) {}
 
-    const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+    const $ = id => document.getElementById(id);
+    const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const fmtHoraSeg = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    const num = (v, d = 1) => v == null ? null : v.toFixed(d);
+    let datos = [];
 
-    function degToDir(deg) {
-      return DIRS[Math.round(deg / 22.5) % 16];
+    function celda(tr, texto, clase) {
+      const td = document.createElement('td');
+      if (clase) td.className = clase;
+      if (texto == null) { td.textContent = '–'; td.classList.add('vacio'); }
+      else td.textContent = texto;
+      tr.appendChild(td);
+      return td;
     }
 
-    function timeAgo(isoStr) {
-      const diff = Math.floor((Date.now() - new Date(isoStr)) / 1000);
-      if (diff < 60) return `${diff}s`;
-      if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-      return `${Math.floor(diff / 3600)}h`;
+    // cronómetro: "42 s", se actualiza cada segundo (punto rojo a los 5 min)
+    function hace(seg) {
+      seg = Math.max(0, Math.floor(seg));
+      if (seg < 60) return `${seg} s`;
+      if (seg < 3600) return `${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
+      if (seg < 86400) return `${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
+      return `${Math.floor(seg / 86400)} d`;
     }
-
-    // número con d decimales, o '–' si la estación no lo mandó
-    function num(v, d) { return v == null ? '–' : (d == null ? v : v.toFixed(d)); }
-
-    function renderStations(data) {
-      const container = document.getElementById('stations');
-      if (!data || data.length === 0) {
-        container.innerHTML = '<div class="no-data">Sin datos disponibles</div>';
-        return;
+    function tic() {
+      const ahora = Date.now() / 1000;
+      for (const td of document.querySelectorAll('td.hace[data-t]')) {
+        const edad = ahora - td.dataset.t;
+        td.lastChild.textContent = hace(edad);
+        td.classList.toggle('off', edad > OFFLINE_S);
       }
-      container.innerHTML = data.map(s => {
-        const ago = timeAgo(s.timestamp);
-        const isOnline = (Date.now() - new Date(s.timestamp)) < 5 * 60 * 1000;
-        const alturaTxt = s.altura != null ? `${s.altura} msnm` : '';
-        return `<div class="station-card"><div class="station-header"><span class="dot ${isOnline ? '' : 'offline'}"></span><span class="time-ago">${ago}</span><span class="station-name">${s.nombre}</span><span class="altura">${alturaTxt}</span></div><div class="station-data"><span class="temp-hum" title="Humedad ${num(s.humedad)}%"><span class="metric-value"><span class="temp-num">${num(s.temp_c, 1)}</span><span class="metric-unit">°C</span></span><span class="hum-vbar"><span class="hum-vbar-fill" style="height:${s.humedad ?? 0}%"></span></span><span class="hum-pct">${num(s.humedad)}%</span></span><span class="metric-value"><span class="wind-arrow" style="transform:rotate(${s.viento_dir ?? 0}deg)${s.viento_dir == null ? ';visibility:hidden' : ''}">↑</span><span class="wind-num">${num(s.viento_vel, 0)}</span><span class="wind-num" style="font-size:inherit"> ${num(s.viento_racha, 0)}</span><span class="metric-unit"> km/h</span></span><span class="metric-value"><span class="sol-num">${num(s.radiacion_solar, 0)}</span><span class="metric-unit"> W/m²</span><span class="uv-label"> uv ${num(s.uv)}</span></span><span class="metric-value">${s.presion_rel != null ? `<span class="pres-num">${s.presion_rel}</span><span class="metric-unit"> abs ${num(s.presion_abs)}</span>` : s.presion_abs != null ? `<span class="pres-num">${s.presion_abs}</span><span class="metric-unit"> abs</span>` : ''}</span></div></div>`;
-      }).join('');
-      requestAnimationFrame(hideOverflow);
+    }
+    setInterval(tic, 1000);
+
+    function dibujar() {
+      const u = UNIDADES[unidad];
+      for (const s of document.querySelectorAll('.uv')) s.textContent = u.nombre;
+      const cuerpo = $('filas');
+      cuerpo.replaceChildren();
+      // de la más alta a la más baja, como el sondeo
+      const lista = [...datos].sort((a, b) => (b.altura ?? -1) - (a.altura ?? -1) || a.nombre.localeCompare(b.nombre));
+      for (const e of lista) {
+        const tr = document.createElement('tr');
+        celda(tr, e.nombre, 'nom').title = e.altura ? `${e.altura} msnm` : '';
+        celda(tr, num(e.temp_c));
+        celda(tr, e.humedad == null ? null : String(Math.round(e.humedad)));
+        // ráfaga y, al lado más chico, el medio
+        const viento = celda(tr, '');
+        if (e.viento_racha == null && e.viento_vel == null) { viento.textContent = '–'; viento.classList.add('vacio'); }
+        else {
+          viento.appendChild(document.createTextNode(num(e.viento_racha == null ? null : e.viento_racha * u.f) ?? '–'));
+          const med = document.createElement('span');
+          med.className = 'medio';
+          med.textContent = num(e.viento_vel == null ? null : e.viento_vel * u.f) ?? '–';
+          viento.appendChild(med);
+        }
+        celda(tr, e.radiacion_solar == null ? null : String(Math.round(e.radiacion_solar)));
+        if (SIN_LLUVIA.includes(normalizar(e.nombre))) celda(tr, null, 'lluvia').title = 'esta estación no mide lluvia';
+        else celda(tr, num(e.lluvia_rate), 'lluvia' + (e.lluvia_rate > 0 ? ' si' : ''));
+        const t = new Date(e.timestamp).getTime() / 1000;
+        const td = celda(tr, '', 'hace');
+        td.dataset.t = t;
+        td.title = `último dato ${fmtHoraSeg.format(t * 1000)}`;
+        td.appendChild(document.createElement('b'));          // el punto, antes del texto
+        td.appendChild(document.createTextNode(''));          // lo llena tic()
+        cuerpo.appendChild(tr);
+      }
+      $('nota').textContent = '';
+      tic();
     }
 
-    function hideOverflow() {
-      document.querySelectorAll('.station-data').forEach(el => {
-        const pres = el.children[3];
-        if (pres && pres.scrollWidth > pres.clientWidth) {
-          pres.style.display = 'none';
-        }
+    async function cargar() {
+      try {
+        const r = await fetch('/api/estaciones');
+        if (!r.ok) throw new Error(`error ${r.status}`);
+        datos = await r.json();
+        $('error').hidden = true;
+        dibujar();
+      } catch (e) {
+        $('error').hidden = false;
+        $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
+      }
+    }
+
+    for (const inp of document.querySelectorAll('input[name="unidad"]')) {
+      inp.checked = inp.value === unidad;
+      inp.addEventListener('change', () => {
+        unidad = inp.value;
+        try { localStorage.setItem('unidad', unidad); } catch (e) {}
+        dibujar();
       });
     }
 
-    async function fetchData() {
-      try {
-        const res = await fetch(API);
-        const data = await res.json();
-        renderStations(data);
-      } catch(e) {
-        document.getElementById('stations').innerHTML = '<div class="no-data">Error conectando con la API</div>';
-      }
-    }
-
-    fetchData();
-    setInterval(fetchData, 10000);
+    cargar();
+    setInterval(() => { if (!document.hidden) cargar(); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
   </script>
 
   <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
