@@ -78,11 +78,11 @@
     .footer a { color: #b4b2a9; }
     @media (max-width: 600px) {
       body { padding: 1rem; }
-      .ahora { grid-template-columns: 1fr auto auto auto auto; gap: 4px 10px; }
+      .ahora { grid-template-columns: auto auto auto auto auto; justify-content: start; gap: 4px 10px; }
       .ahora .est { display: none; }
       .ahora .v { font-size: 17px; }
-      .ahora .nom { flex-wrap: wrap; justify-content: flex-end; column-gap: 7px; row-gap: 0; }
-      .ahora .nom small { flex-basis: 100%; text-align: right; }
+      .ahora .nom { display: grid; grid-template-columns: auto auto; justify-content: start; justify-self: start; gap: 0 7px; }
+      .ahora .nom small { grid-column: 2; white-space: nowrap; }
       .card { padding: 10px 8px 6px; }
       .ahora .nom { min-width: 0; }
     }
@@ -198,12 +198,12 @@
       return e;
     }
 
-    // cronómetro: "hace 42 s", se actualiza cada segundo (en .est el punto se pone rojo a los 5 min)
+    // cronómetro: "42 s", se actualiza cada segundo (en .est el punto se pone rojo a los 5 min)
     function hace(seg) {
       seg = Math.max(0, Math.floor(seg));
-      if (seg < 60) return `hace ${seg} s`;
-      if (seg < 3600) return `hace ${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
-      return `hace ${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
+      if (seg < 60) return `${seg} s`;
+      if (seg < 3600) return `${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
+      return `${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
     }
     function tic() {
       const ahora = Date.now() / 1000;
@@ -531,6 +531,20 @@
     }
 
     const svg = $('svg');
+    // con el dedo: si el tooltip queda debajo o cerca, va 45 px más arriba (puede salirse del gráfico);
+    // si no entra en la pantalla, al costado
+    function sobreElDedo(e) {
+      const tip = $('tooltip');
+      if (e.pointerType !== 'touch' || tip.style.display === 'none') return;
+      const g = $('grafico').getBoundingClientRect(), an = tip.offsetWidth, al = tip.offsetHeight;
+      const xd = e.clientX - g.left, yd = e.clientY - g.top;
+      if (tip.offsetTop + al + 45 <= yd) return;
+      let x = xd - an / 2, y = yd - al - 45;
+      const tope = 4 - g.top;      // borde de arriba de la pantalla
+      if (y < tope) { y = tope; x = xd > g.width / 2 ? xd - an - 40 : xd + 40; }
+      tip.style.left = Math.max(0, Math.min(g.width - an, x)) + 'px';
+      tip.style.top = y + 'px';
+    }
     const alMover = e => {
       if (!vista || !vista.capa) return;
       const r = svg.getBoundingClientRect();
@@ -538,6 +552,7 @@
       if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
       const t = vista.t0 + (px - vista.m.izq) / vista.W * (vista.t1 - vista.t0);
       marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((t - vista.t0) / vista.paso))));
+      sobreElDedo(e);
     };
     svg.addEventListener('pointermove', alMover);
     svg.addEventListener('pointerdown', alMover);

@@ -98,7 +98,7 @@
     </div>
 
     <div class="card">
-      <div class="barra"><button type="button" id="btnLeyenda" aria-pressed="false" aria-controls="escala">leyenda</button><span id="unidadVaso">mm</span></div>
+      <div class="barra"><button type="button" id="btnLeyenda" aria-pressed="false" aria-controls="escala">leyenda</button></div>
       <div class="escala" id="escala" hidden></div>
       <div id="grafico">
         <svg id="svg" tabindex="0" role="img" aria-label="Tasa de lluvia de las últimas 8 horas"></svg>
@@ -170,6 +170,7 @@
       for (const [, c, txt] of TRAMOS) item(c, txt);
       nodo('span', { textContent: 'mm/h' }, cont);
       item('transparent', 'sin dato', 'sd');
+      nodo('span', { textContent: 'acum. en mm' }, cont);
     })();
 
     // botón "leyenda": muestra u oculta la escala de colores (se recuerda en este navegador)
@@ -335,7 +336,7 @@
           `${u.temp_c == null ? '–' : num(u.temp_c)} °C · ${u.viento_racha == null ? '–' : num(u.viento_racha)} km/h`;
 
         // vaso a la derecha: se llena en proporción a los mm acumulados en el período (CAPACIDAD = lleno)
-        const bx = m.izq + W + 12, bw2 = 28, by = y0 + 2, bh = 32, id = `rec${i}`;
+        const bx = m.izq + W + 12, bw2 = 28, by = yf, bh = FRANJA, id = `rec${i}`;
         const forma = `M${bx},${by} L${bx + bw2},${by} L${bx + bw2 - 4},${by + bh} L${bx + 4},${by + bh} Z`;
         const cp = el('clipPath', { id }, svg);
         el('path', { d: forma }, cp);
@@ -391,6 +392,20 @@
     }
 
     const svg = $('svg');
+    // con el dedo: si el tooltip queda debajo o cerca, va 45 px más arriba (puede salirse del gráfico);
+    // si no entra en la pantalla, al costado
+    function sobreElDedo(e) {
+      const tip = $('tooltip');
+      if (e.pointerType !== 'touch' || tip.style.display === 'none') return;
+      const g = $('grafico').getBoundingClientRect(), an = tip.offsetWidth, al = tip.offsetHeight;
+      const xd = e.clientX - g.left, yd = e.clientY - g.top;
+      if (tip.offsetTop + al + 45 <= yd) return;
+      let x = xd - an / 2, y = yd - al - 45;
+      const tope = 4 - g.top;      // borde de arriba de la pantalla
+      if (y < tope) { y = tope; x = xd > g.width / 2 ? xd - an - 40 : xd + 40; }
+      tip.style.left = Math.max(0, Math.min(g.width - an, x)) + 'px';
+      tip.style.top = y + 'px';
+    }
     const alMover = e => {
       if (!vista || !vista.capa) return;
       const r = svg.getBoundingClientRect();
@@ -398,6 +413,7 @@
       if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
       fila = Math.floor((e.clientY - r.top - vista.m.arr) / FILA);
       marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((px - vista.m.izq) / vista.bw))));
+      sobreElDedo(e);
     };
     svg.addEventListener('pointermove', alMover);
     svg.addEventListener('pointerdown', alMover);

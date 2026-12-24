@@ -326,6 +326,20 @@
       $('tooltip').style.display = 'none';
       if (anillo) anillo.setAttribute('visibility', 'hidden');
     }
+    // con el dedo: si el tooltip queda debajo o cerca, va 45 px más arriba (puede salirse del gráfico);
+    // si no entra en la pantalla, al costado
+    function sobreElDedo(e) {
+      const tip = $('tooltip');
+      if (e.pointerType !== 'touch' || tip.style.display === 'none') return;
+      const g = $('grafico').getBoundingClientRect(), an = tip.offsetWidth, al = tip.offsetHeight;
+      const xd = e.clientX - g.left, yd = e.clientY - g.top;
+      if (tip.offsetTop + al + 45 <= yd) return;
+      let x = xd - an / 2, y = yd - al - 45;
+      const tope = 4 - g.top;      // borde de arriba de la pantalla
+      if (y < tope) { y = tope; x = xd > g.width / 2 ? xd - an - 40 : xd + 40; }
+      tip.style.left = Math.max(0, Math.min(g.width - an, x)) + 'px';
+      tip.style.top = y + 'px';
+    }
     function alMover(ev) {
       const caja = $('svg').getBoundingClientRect(), px = ev.clientX - caja.left, py = ev.clientY - caja.top;
       const radio = ev.pointerType === 'touch' ? 30 : 16;
@@ -344,10 +358,11 @@
         tip.appendChild(div);
       }
       tip.style.display = 'block';
-      // arriba del punto, para que no lo tape el dedo; si no entra, abajo
+      // arriba del punto; si no entra, abajo
       const alto = tip.offsetHeight, y = mejor.y - alto - 16;
       tip.style.left = Math.max(0, Math.min(caja.width - tip.offsetWidth, mejor.x - tip.offsetWidth / 2)) + 'px';
       tip.style.top = (y >= 0 ? y : mejor.y + 16) + 'px';
+      sobreElDedo(ev);
     }
     $('svg').addEventListener('pointermove', alMover);
     $('svg').addEventListener('pointerdown', alMover);

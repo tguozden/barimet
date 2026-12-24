@@ -194,12 +194,12 @@
     }
     const nodo = (tag, props, padre) => { const e = Object.assign(document.createElement(tag), props); if (padre) padre.appendChild(e); return e; };
 
-    // cronómetro: "hace 42 s", se actualiza cada segundo (en .est el punto se pone rojo a los 5 min)
+    // cronómetro: "42 s", se actualiza cada segundo (en .est el punto se pone rojo a los 5 min)
     function hace(seg) {
       seg = Math.max(0, Math.floor(seg));
-      if (seg < 60) return `hace ${seg} s`;
-      if (seg < 3600) return `hace ${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
-      return `hace ${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
+      if (seg < 60) return `${seg} s`;
+      if (seg < 3600) return `${Math.floor(seg / 60)} min ${String(seg % 60).padStart(2, '0')} s`;
+      return `${Math.floor(seg / 3600)} h ${String(Math.floor(seg % 3600 / 60)).padStart(2, '0')} min`;
     }
     function tic() {
       const ahora = Date.now() / 1000;

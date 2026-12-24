@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, Request
-from sqlalchemy import create_engine, Column, Integer, Float, DateTime, String, text
+from sqlalchemy import create_engine, Column, Integer, Float, DateTime, String, bindparam, text
 from sqlalchemy.orm import DeclarativeBase, Session
 from datetime import datetime, timedelta, timezone
 
@@ -140,6 +140,27 @@ async def _procesar_datos(request: Request):
 async def recibir_datos(request: Request):
     return await _procesar_datos(request)
 
+# mm que subió el acumulado del día en los mensajes de los últimos 570 s (con uno cada 5 min, los dos
+# últimos: 10 min de lluvia; no 600 s, porque el tercero entraría o no según el segundo en que llegó).
+# Las bajas (puesta en cero), los saltos de 10 mm o más y los huecos de más de 30 min no cuentan.
+SUBIDA_LLUVIA = text("""
+    SELECT coalesce(sum(d - previo), 0) FROM (
+        SELECT t, d, lag(d) OVER w AS previo, t - lag(t) OVER w AS hueco FROM (
+            SELECT timestamp AS t, lluvia_dia AS d FROM mediciones
+            WHERE estacion_id = :p AND lluvia_dia IS NOT NULL
+              AND timestamp > :ahora - interval '40 minutes' AND timestamp < :ahora
+            UNION ALL SELECT :ahora, :dia) m
+        WINDOW w AS (ORDER BY t)) x
+    WHERE t > :ahora - interval '570 seconds' AND d > previo AND d - previo < 10
+      AND hueco < interval '30 minutes'
+""").bindparams(bindparam("ahora", type_=DateTime(timezone=True)), bindparam("dia", type_=Float))
+
+def tasa_calculada(session, estacion_id, ahora, dia_mm):
+    """Tasa de lluvia (mm/h) para las estaciones weewx que no la mandan (Fortín): seis veces lo que
+    subió el acumulado en 10 min, como en Piltri (mqtt_ingesta.py), pero leyendo de la base."""
+    subio = session.execute(SUBIDA_LLUVIA, {"p": estacion_id, "ahora": ahora, "dia": dia_mm}).scalar()
+    return round(float(subio) * 6, 2)
+
 @app.get("/data/report")
 async def recibir_datos_weewx(request: Request):
     datos = request.query_params
@@ -166,6 +187,9 @@ async def recibir_datos_weewx(request: Request):
         uv              = valor(datos, "UV", entero),
     )
     with Session(engine) as session:
+        if medicion.lluvia_rate is None and medicion.lluvia_dia is not None:
+            medicion.lluvia_rate = tasa_calculada(session, medicion.estacion_id,
+                                                  medicion.timestamp, medicion.lluvia_dia)
         session.add(medicion)
         session.commit()
     return {"ok": True}
@@ -395,13 +419,15 @@ def lluvia(estacion: str, horas: float = 8, paso: int = 300):
                     WHERE estacion_id = :p AND b >= :desde GROUP BY 1 ORDER BY 1"""),
             {"p": passkey, "desde": desde, "paso": paso},
         ).all()
-        # lluvia acumulada: el acumulado del día (lluvia_dia) sube durante el día y vuelve a 0 a la medianoche local,
-        # así que en cada día del período se suma (mayor - menor) valor visto
+        # lluvia acumulada: se suma lo que sube el acumulado del día (lluvia_dia) de un intervalo al siguiente. Si baja,
+        # se puso en cero y cuenta todo lo nuevo. No se agrupa por día porque no todas las estaciones lo ponen en cero a
+        # la medianoche (Varadero a las 12:30, Otto a las 8:30, Piltri a cualquier hora)
         total = session.execute(
-            text("""SELECT coalesce(sum(d), 0) FROM (
-                        SELECT max(dia1) - min(dia0) AS d FROM lluvia_5min
-                        WHERE estacion_id = :p AND b >= :desde AND dia1 IS NOT NULL
-                        GROUP BY (b - 10800) / 86400) x"""),
+            text("""SELECT coalesce(sum(CASE WHEN previo IS NULL THEN dia1 - dia0
+                                             WHEN dia1 >= previo THEN dia1 - previo
+                                             ELSE dia1 END), 0) FROM (
+                        SELECT dia0, dia1, lag(dia1) OVER (ORDER BY b) AS previo FROM lluvia_5min
+                        WHERE estacion_id = :p AND b >= :desde AND dia1 IS NOT NULL) x"""),
             {"p": passkey, "desde": desde},
         ).scalar()
     return {
