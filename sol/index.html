@@ -106,7 +106,6 @@
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
     // períodos: cuántas horas se muestran y de cuánto es cada barra (la API da el mínimo y el máximo de la radiación en cada una)
     const RANGOS = [
-      { k: 'ayer', nombre: 'Ayer',     horas: 24,       paso: 300,   txt: '5 min' },   // de la salida a la puesta del sol de ayer
       { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min' },   // de la salida a la puesta del sol, con ayer de fondo
       { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h' },
       { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
@@ -130,28 +129,26 @@
       const w0 = Math.acos(Math.max(-1, Math.min(1, co))) / rad;
       return (Jtr + (puesta ? w0 : -w0) / 360 - 2440587.5) * 86400;
     }
-    // ventana de tiempo del período elegido: "Ayer" y "Hoy" van de la salida a la puesta del sol
+    // ventana de tiempo del período elegido: "Hoy" va de la salida a la puesta del sol
     function ventana() {
       const ahora = Date.now() / 1000, paso = rango.paso, d = Math.floor((ahora + OFFSET) / 86400);
-      let t0, t1, hasta = null;
-      if (rango.k === 'ayer') {           // de la salida a la puesta del sol de ayer
-        t0 = Math.floor(amanecer(d - 1) / paso) * paso;
-        t1 = hasta = Math.ceil(amanecer(d - 1, true) / paso) * paso;
-      } else if (rango.k === 'hoy') {
+      let t0, t1;
+      if (rango.k === 'hoy') {
         t0 = Math.floor(amanecer(d) / paso) * paso;
         t1 = Math.ceil(amanecer(d, true) / paso) * paso;
       } else {
         t1 = Math.ceil(ahora / paso) * paso;
         t0 = t1 - rango.horas * 3600;
       }
-      return { t0, t1, paso, horas: (t1 - t0) / 3600, hasta, pedir: (ahora - t0) / 3600 + 0.1 };
+      return { t0, t1, paso, horas: (t1 - t0) / 3600, pedir: (ahora - t0) / 3600 + 0.1 };
     }
     const NS = 'http://www.w3.org/2000/svg';
     const PRIMERA = 'moreno';
     const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
     const COLOR = '#f2a600';            // área de radiación y aguja
     // energía que llena la aguja en cada período, kWh/m²: ~8 por día en un día despejado de verano
-    const CAPACIDAD = { ayer: 8, hoy: 8, '7d': 56, '30d': 240 };
+    const CAPACIDAD = { hoy: 8, '7d': 56, '30d': 240 };
+    const COLOR_AYER = '#000000', ALFA_AYER = 0.13;   // Hoy: la curva de ayer, detrás de la de hoy, como una sombra
     const COLOR_DIA = '#ffffff';        // 30 días: barras con la energía de cada día, detrás de la curva
     const COLOR_UV = '#7b5cd6';         // área del índice UV
     const MODOS = [{ k: 'sol', nombre: 'sol' }, { k: 'uv', nombre: 'uv' }];
@@ -262,7 +259,7 @@
     async function traer(e) {
       const k = `${rango.k}|${e.clave}`;
       const v = ventana();
-      const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${v.pedir}&paso=${rango.paso}${v.hasta ? `&hasta=${v.hasta}` : ''}`);
+      const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${v.pedir}&paso=${rango.paso}`);
       if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
       datos[k] = await r.json();
       datos[k].cargado = Date.now();
@@ -406,7 +403,7 @@
         // leyenda de la curva blanca: una sola vez, a la derecha del título de la primera estación
         if (i === 0 && series.some(z => z.ayer)) {
           el('text', { x: m.izq + W, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px', 'fill-opacity': 0.8 }, svg).textContent = 'ayer';
-          el('rect', { x: m.izq + W - 36, y: y0 + 5, width: 9, height: 8, fill: '#ffffff', stroke: 'var(--axis)', 'stroke-width': 1 }, svg);
+          el('rect', { x: m.izq + W - 36, y: y0 + 5, width: 9, height: 8, fill: COLOR_AYER, 'fill-opacity': ALFA_AYER }, svg);
         }
 
         // fondo gris con líneas blancas: las horas y una sola horizontal, la del máximo de la estación, con su valor
@@ -445,8 +442,9 @@
           const xa = x(amanecer(dia)), xb = x(Math.min(amanecer(dia, true), t1)), h = v / emax * ALTO;
           if (v > 0 && xb > xa) el('rect', { x: xa.toFixed(1), y: (yb - h).toFixed(1), width: (xb - xa).toFixed(1), height: h.toFixed(1), fill: COLOR_DIA }, svg);
         }
-        if (s.ayer) el('path', { d: area(s.ayer), fill: '#ffffff', 'fill-opacity': 0.7, stroke: 'none' }, svg);
-        el('path', { d: area(s), fill: color, 'fill-opacity': 0.45, stroke: color, 'stroke-opacity': 0.8, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
+        // con borde: si hay un solo dato por intervalo (Fortín cada 5 min), mínimo = máximo y el área sola no se ve
+        if (s.ayer) el('path', { d: area(s.ayer), fill: COLOR_AYER, 'fill-opacity': ALFA_AYER, stroke: COLOR_AYER, 'stroke-opacity': 0.24, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
+        el('path', { d: area(s), fill: color, 'fill-opacity': 0.65, stroke: color, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
 
         // valor del máximo, adentro a la izquierda: sobre su línea, o debajo si arriba no entra
         if (smax > 0) {
