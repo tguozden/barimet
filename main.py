@@ -227,11 +227,34 @@ def ultimas_mediciones(session):
     ids = session.execute(ULTIMAS_IDS).scalars().all()
     return session.query(Medicion).filter(Medicion.id.in_(ids)).all()
 
+# Viento de los 5 minutos anteriores a cada una de esas mediciones, con la misma cuenta que /api/viento con `paso`
+VIENTO_5MIN = text("""
+    SELECT avg(viento_vel) AS medio, max(viento_racha) AS racha,
+           degrees(atan2(sum(greatest(viento_vel, 0.1) * sin(radians(viento_dir))),
+                         sum(greatest(viento_vel, 0.1) * cos(radians(viento_dir))))) AS dir
+    FROM mediciones WHERE estacion_id = :p AND timestamp > :desde AND timestamp <= :hasta
+""")
+
+def viento_5min(session, mediciones):
+    """estacion_id → {viento_vel (promedio), viento_racha (máxima), viento_dir (promedio vectorial)}"""
+    # una consulta por estación: todas juntas en un JOIN no usan el índice y tardan más de 1 s
+    resultado = {}
+    for m in mediciones:
+        f = session.execute(VIENTO_5MIN, {"p": m.estacion_id, "hasta": m.timestamp,
+                                          "desde": m.timestamp - timedelta(minutes=5)}).one()
+        resultado[m.estacion_id] = {
+            "viento_vel": None if f.medio is None else round(float(f.medio), 1),
+            "viento_racha": f.racha,
+            "viento_dir": None if f.dir is None else round(f.dir) % 360,
+        }
+    return resultado
+
 @app.get("/api/estaciones")
 def todas_estaciones():
     with Session(engine) as session:
         mediciones = ultimas_mediciones(session)
         mediciones_dict = {m.estacion_id: m for m in mediciones}
+        viento5 = viento_5min(session, mediciones)
         resultado = []
         vistos = set()
         for estacion_id, info in ESTACIONES.items():
@@ -242,6 +265,9 @@ def todas_estaciones():
             resultado.append({
                 "nombre": info.get("nombre", estacion_id),
                 "altura": info.get("altura"),
+                "lat": info.get("lat"),
+                "lon": info.get("lon"),
+                "registrada": True,    # está en ESTACIONES (aunque todavía no tenga altura)
                 "timestamp": m.timestamp.isoformat(),
                 "temp_c": m.temp_c,
                 "humedad": m.humedad,
@@ -249,6 +275,7 @@ def todas_estaciones():
                 "viento_vel": m.viento_vel,
                 "viento_racha": m.viento_racha,
                 "viento_dir": m.viento_dir,
+                "viento_5min": viento5.get(estacion_id),
                 "presion_rel": m.presion_rel,
                 "presion_abs": m.presion_abs,
                 "radiacion_solar": m.radiacion_solar,
@@ -261,6 +288,7 @@ def todas_estaciones():
                 resultado.append({
                     "nombre": m.estacion_id,
                     "altura": None,
+                    "registrada": False,
                     "timestamp": m.timestamp.isoformat(),
                     "temp_c": m.temp_c,
                     "humedad": m.humedad,
@@ -371,7 +399,8 @@ def a_nivel_del_mar(altura):
 # Los barómetros no están calibrados entre sí. Corrección en hPa (por nombre sin tildes) que lleva la presión
 # a nivel del mar de cada estación a la de Belgrano: diferencia de los promedios de la última hora, medida el
 # 2026-12-19 a las 9 h. Belgrano es la referencia; Lynch ya coincidía y no se corrige.
-CORRECCION_PRESION = {"varadero": 8.6, "ckite": 0.9, "frey": -3.0, "otto": 4.4, "fortin": -5.0, "moreno": 1.0}
+CORRECCION_PRESION = {"varadero": 8.6, "ckite": 0.9, "frey": -3.0, "otto": 4.4, "fortin": -5.0, "moreno": 1.0,
+                      "melipal": 2.9}   # Melipal: promedio de 11 h, medido el 2026-12-25
 
 @app.get("/api/presion/{estacion}")
 def presion(estacion: str, horas: float = 4, paso: int = 0):
@@ -441,11 +470,12 @@ def lluvia(estacion: str, horas: float = 8, paso: int = 300):
     }
 
 @app.get("/api/sol/{estacion}")
-def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = None):
+def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = None, crudo: bool = False):
     """Radiación solar (W/m²) de una estación: mínimo y máximo de cada intervalo de `paso` segundos, en columnas
     (`t` es el comienzo de cada intervalo), y `total`, la energía recibida en todo el período en kWh/m² (el promedio
     de cada 5 min por su duración; los tramos sin datos no suman). Lee de la tabla de resumen `sol_5min`
-    (ver sol_5min.sql). Hasta 31 días. `hasta` (segundos unix, opcional) corta el período ahí, para ver un día pasado."""
+    (ver sol_5min.sql). Hasta 31 días. `hasta` (segundos unix, opcional) corta el período ahí, para ver un día pasado.
+    Con `crudo`, además cada medición (hasta 48 h hacia atrás), de `mediciones`: `crudo` = {`t`, `rad`, `uv`}"""
     passkey, info = buscar_estacion(estacion)
     horas = min(max(horas, 0.25), 24 * 31)
     paso = max(300, paso - paso % 300)
@@ -463,6 +493,19 @@ def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = No
             text("SELECT coalesce(sum(suma / n), 0) * 300 / 3600000.0 FROM sol_5min WHERE estacion_id = :p AND b >= :desde AND b < :fin"),
             {"p": passkey, "desde": desde, "fin": fin},
         ).scalar()
+        extra = {}
+        if crudo:
+            ahora = int(time.time())
+            # mismos límites que sol_5min: fuera de 0–3000 W/m² o de 0–20 de UV son mensajes rotos
+            med = session.execute(
+                text("""SELECT extract(epoch FROM timestamp) AS b, radiacion_solar AS rad,
+                               CASE WHEN uv BETWEEN 0 AND 20 THEN uv END AS uv FROM mediciones
+                        WHERE estacion_id = :p AND timestamp >= to_timestamp(:desde) AND timestamp < to_timestamp(:fin)
+                          AND radiacion_solar BETWEEN 0 AND 3000 ORDER BY timestamp"""),
+                {"p": passkey, "desde": max(desde, ahora - HORAS_MAX * 3600), "fin": min(fin, ahora + 3600)},
+            ).all()
+            extra["crudo"] = {"t": [int(f.b) for f in med], "rad": [round(float(f.rad), 1) for f in med],
+                              "uv": [None if f.uv is None else round(float(f.uv), 1) for f in med]}
     return {
         "estacion": info["nombre"],
         "altura": info.get("altura"),
@@ -475,4 +518,5 @@ def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = No
         "uv": [None if f.uv is None else round(float(f.uv), 1) for f in filas],   # índice UV máximo de cada intervalo
         "uv_min": [None if f.uv_min is None else round(float(f.uv_min), 1) for f in filas],
         "energia": [round(float(f.energia or 0), 4) for f in filas],   # kWh/m² de cada intervalo
+        **extra,
     }

@@ -47,6 +47,7 @@
 
     .rangos { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
     .rangos button { font: inherit; color: var(--text-secondary); background: none; border: 0; padding: 5px 14px; cursor: pointer; }
+    @media (max-width: 600px) { .rangos button { padding: 5px 11px; white-space: nowrap; } }
     .rangos button:hover { background: #f0efea; }
     .rangos button[aria-checked="true"] { background: var(--text-primary); color: #fff; }
     .rangos button:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
@@ -65,7 +66,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 4px; font-size: 13px; white-space: nowrap; } }
     /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
     .marca { display: flex; align-items: center; gap: 14px; }
     .marca .unrn { display: block; line-height: 0; }
@@ -80,7 +81,7 @@
       <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Sol</h1>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/" aria-current="page">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/" aria-current="page">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/mapa/">Mapa</a></nav>
   </div>
 
   <div class="viz-root">
@@ -106,7 +107,8 @@
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
     // períodos: cuántas horas se muestran y de cuánto es cada barra (la API da el mínimo y el máximo de la radiación en cada una)
     const RANGOS = [
-      { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min' },   // de la salida a la puesta del sol, con ayer de fondo
+      { k: '2h',  nombre: '2 h',      horas: 2,        paso: 300,   txt: '5 min', linea: true, crudo: true },   // una línea que une todas las mediciones (crudo), sin pintar el área
+      { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min', ayer: true },   // de la salida a la puesta del sol, con ayer de fondo (ayer)
       { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h' },
       { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
     ];
@@ -147,20 +149,23 @@
     const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
     const COLOR = '#f2a600';            // área de radiación y aguja
     // energía que llena la aguja en cada período, kWh/m²: ~8 por día en un día despejado de verano
-    const CAPACIDAD = { hoy: 8, '7d': 56, '30d': 240 };
+    const CAPACIDAD = { '2h': 2, hoy: 8, '7d': 56, '30d': 240 };
     const COLOR_AYER = '#000000', ALFA_AYER = 0.13;   // Hoy: la curva de ayer, detrás de la de hoy, como una sombra
     const COLOR_DIA = '#ffffff';        // 30 días: barras con la energía de cada día, detrás de la curva
     const COLOR_UV = '#7b5cd6';         // área del índice UV
     const MODOS = [{ k: 'sol', nombre: 'sol' }, { k: 'uv', nombre: 'uv' }];
     let modo = 'sol';
     try { if (localStorage.getItem('sol_modo') === 'uv') modo = 'uv'; } catch (e) {}
-    const AGUJA_MAX = 1200;             // W/m² que llenan la aguja (la radiación de ahora)
+    const AGUJA_MAX = 1400;             // W/m² que llenan la aguja (la radiación de ahora)
+    const EJE_MAX = 1400;               // tope del eje de radiación, W/m²: lo que lo supera se sale del gráfico por arriba
+    const LINEA = 1000;                 // W/m² de la línea horizontal, igual en todas las estaciones
     const $ = id => document.getElementById(id);
     const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const fmtDia = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric' });
     const fmtDiaMes = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit' });
     const fmtFecha = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric', month: 'short' });
     const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
+    const fmtHoraSeg = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     const num = v => v == null ? '–' : v.toFixed(1);
 
     let estaciones = [];                // [{nombre, clave}]
@@ -168,6 +173,7 @@
     const datos = {};                   // clave -> respuesta de /api/sol
     const ultimos = {};                 // clave -> último dato de /api/estaciones (radiación actual)
     let fila = 0;                       // estación (fila) que muestra el tooltip
+    let tSel = null;                    // 2 h: hora (segundos unix) de la medición que muestra el tooltip
     let series = [], vista = null, idx = null, vistaHoras = 8;   // vistaHoras: lo que muestra el gráfico dibujado
 
     function el(tag, attrs, padre) {
@@ -204,7 +210,7 @@
         const b = nodo('button', { type: 'button', textContent: r.nombre }, cont);
         b.setAttribute('role', 'radio');
         b.dataset.k = r.k;
-        b.addEventListener('click', () => { rango = r; marcarRango(); escribirURL(); idx = null; cargar(false); });
+        b.addEventListener('click', () => { rango = r; marcarRango(); escribirURL(); idx = tSel = null; cargar(false); });
       }
       marcarRango();
     }
@@ -230,7 +236,7 @@
       try {
         const r = await fetch('/api/estaciones');
         const lista = await r.json();
-        nombres = lista.filter(e => e.altura != null).map(e => e.nombre);
+        nombres = lista.filter(e => e.registrada || e.altura != null).map(e => e.nombre);
         for (const e of lista) ultimos[normalizar(e.nombre)] = e;
       } catch (e) { nombres = ['Moreno']; }
       nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
@@ -259,17 +265,17 @@
     async function traer(e) {
       const k = `${rango.k}|${e.clave}`;
       const v = ventana();
-      const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${v.pedir}&paso=${rango.paso}`);
+      const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${v.pedir}&paso=${rango.paso}${rango.crudo ? '&crudo=1' : ''}`);
       if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
       datos[k] = await r.json();
       datos[k].cargado = Date.now();
     }
 
     // la curva de ayer, que se dibuja detrás de la de hoy. No cambia: se pide una sola vez por día. Si falla, no se dibuja.
-    const claveAyer = (e, t0) => `previo${t0}|${e.clave}`;
+    const claveAyer = (e, t0) => `previo${rango.k}${t0}|${e.clave}`;
     async function traerAyer(e) {
       const { t0, t1, paso } = ventana(), k = claveAyer(e, t0);
-      if (rango.k !== 'hoy' || datos[k]) return;
+      if (!rango.ayer || datos[k]) return;
       const ini = t0 - 86400, fin = t1 - 86400;
       try {
         const r = await fetch(`/api/sol/${encodeURIComponent(e.clave)}?horas=${(Date.now() / 1000 - ini) / 3600 + 0.1}&paso=${paso}&hasta=${fin}`);
@@ -301,7 +307,12 @@
         const b = Math.round((t - t0) / rango.paso);
         if (b >= 0 && b < nb) { min[b] = d.min[i]; max[b] = d.max[i]; uv[b] = d.uv ? d.uv[i] : null; uvmin[b] = d.uv_min ? d.uv_min[i] : null; }
       });
-      return { min, max, uv, uvmin, total: d.total };
+      // en 2 h el total se suma acá: el pedido a la API empieza unos minutos antes que la ventana
+      const total = rango.k === '2h' ? d.t.reduce((a, t, i) => a + (t >= t0 ? d.energia[i] : 0), 0) : d.total;
+      // las mediciones una por una, solo las de la ventana (el pedido empieza unos minutos antes)
+      const c = d.crudo, js = c ? c.t.map((t, j) => j).filter(j => c.t[j] >= t0) : [];
+      const crudo = js.length ? { t: js.map(j => c.t[j]), rad: js.map(j => c.rad[j]), uv: js.map(j => c.uv[j]) } : null;
+      return { min, max, uv, uvmin, total, crudo };
     }
 
     // energía de cada día (kWh/m²): Map de día local (días desde 1970) a la suma de sus intervalos. El primer día
@@ -355,8 +366,13 @@
       series = estaciones.filter(e => elegidas.has(e.clave) && datos[`${rango.k}|${e.clave}`])
                          .map(e => ({ ...e, ...agrupar(datos[`${rango.k}|${e.clave}`], t0, nb),
                                        dias: rango.k === '30d' ? energiaPorDia(datos[`${rango.k}|${e.clave}`], t0) : null,
-                                       ayer: rango.k === 'hoy' && datos[claveAyer(e, t0)] ? agrupar(datos[claveAyer(e, t0)], t0, nb) : null }));
+                                       ayer: rango.ayer && datos[claveAyer(e, t0)] ? agrupar(datos[claveAyer(e, t0)], t0, nb) : null }));
 
+      // lo que en la primera estación se sale por arriba del gráfico necesita lugar en el borde del dibujo
+      if (modo !== 'uv' && series.length) {
+        const tope = Math.max(0, ...[series[0], series[0].ayer].filter(Boolean).flatMap(z => z.max.filter(v => v != null)));
+        m.arr = Math.max(m.arr, Math.ceil((tope / EJE_MAX - 1) * ALTO - ETIQ + 2));
+      }
       const filas = Math.max(series.length, 1);
       const alto = m.arr + filas * FILA + m.abj;
       svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
@@ -378,10 +394,10 @@
         return;
       }
 
-      // un solo eje vertical para todas, así se comparan: de 0 a un poco más que el máximo de las estaciones elegidas
+      // un solo eje vertical para todas, así se comparan: la radiación, de 0 a EJE_MAX; el UV, a un poco más que el máximo de las elegidas
       const uvModo = modo === 'uv';
-      const vmax = Math.max(0, ...series.flatMap(s => [s, s.ayer]).filter(Boolean).flatMap(z => (uvModo ? z.uv : z.max).filter(v => v != null)));
-      const ymax = 1.08 * Math.max(vmax, uvModo ? 1 : 20);      // de noche, que no quede en 0
+      const uvTope = Math.max(1, ...series.flatMap(s => [s, s.ayer]).filter(Boolean).flatMap(z => z.uv.filter(v => v != null)));   // de noche, que no quede en 0
+      const ymax = uvModo ? 1.08 * uvTope : EJE_MAX;
       const emax = 1.08 * Math.max(0.5, ...series.flatMap(s => s.dias ? [...s.dias.values()] : []));   // escala propia de las barras, común a todas
       const hueco = Math.max(2.5 * paso, 600);
       const cap = CAPACIDAD[rango.k];
@@ -389,7 +405,7 @@
       const resumen = [];
       series.forEach((s, i) => {
         const y0 = m.arr + i * FILA, yf = y0 + ETIQ, yb = yf + ALTO;
-        const yv = v => yb - Math.min(v, ymax) / ymax * ALTO;
+        const yv = v => yb - v / ymax * ALTO;
         s.hay = s.max.some(v => v != null);
         s.uvmax = Math.max(0, ...s.uv.filter(v => v != null));
         resumen.push(`${s.nombre}: ${s.hay ? (uvModo ? 'UV máx ' + s.uvmax : num(s.total) + ' kWh/m²') : 'sin datos'}`);
@@ -406,12 +422,12 @@
           el('rect', { x: m.izq + W - 36, y: y0 + 5, width: 9, height: 8, fill: COLOR_AYER, 'fill-opacity': ALFA_AYER }, svg);
         }
 
-        // fondo gris con líneas blancas: las horas y una sola horizontal, la del máximo de la estación, con su valor
+        // fondo gris con líneas blancas: las horas y una sola horizontal, con su valor: en sol, LINEA; en uv, el máximo de la estación
         el('rect', { x: m.izq, y: yf, width: W, height: ALTO, fill: 'var(--panel)' }, svg);
         for (const t of ticks) el('line', { x1: x(t), x2: x(t), y1: yf, y2: yb, stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
-        const smax = uvModo ? s.uvmax : Math.max(0, ...s.max.filter(v => v != null));
-        if (smax > 0) {
-          const ym = Math.round(yv(smax)) + 0.5;
+        const ref = uvModo ? s.uvmax : LINEA;
+        if (ref > 0) {
+          const ym = Math.round(yv(ref)) + 0.5;
           el('line', { x1: m.izq, x2: m.izq + W, y1: ym, y2: ym, stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
         }
 
@@ -428,10 +444,22 @@
         };
         const X = b => (m.izq + (b + 0.5) * bw).toFixed(1);
         // área entre el mínimo y el máximo de cada intervalo (radiación o índice UV) de z: la estación o su día de ayer
+        // (en 2 h, una línea por todas las mediciones; si la API no las manda, por los máximos)
         const area = z => {
+          if (z.crudo) {
+            const vals = uvModo ? z.crudo.uv : z.crudo.rad;
+            let d = '', antes = null;
+            z.crudo.t.forEach((t, j) => {
+              if (vals[j] == null || t < t0 || t > t1) return;
+              d += `${antes == null || t - antes > hueco ? 'M' : 'L'}${x(t).toFixed(1)},${yv(vals[j]).toFixed(1)}`;
+              antes = t;
+            });
+            return d;
+          }
           const hi = b => uvModo ? z.uv[b] : z.max[b];
           const lo = b => uvModo ? (z.uvmin[b] == null ? z.uv[b] : z.uvmin[b]) : z.min[b];
           const P = (b, v) => X(b) + ',' + yv(v).toFixed(1);
+          if (rango.linea) return tramosDe(uvModo ? z.uv : z.max).map(bs => `M${P(bs[0], hi(bs[0]))}L` + bs.map(b => P(b, hi(b))).join('L')).join('');
           return tramosDe(uvModo ? z.uv : z.max).map(bs => bs.length === 1
             ? `M${P(bs[0], hi(bs[0]))}L${P(bs[0], lo(bs[0]))}`
             : 'M' + bs.map(b => P(b, hi(b))).join('L') + 'L' + bs.slice().reverse().map(b => P(b, lo(b))).join('L') + 'Z').join('');
@@ -443,13 +471,14 @@
           if (v > 0 && xb > xa) el('rect', { x: xa.toFixed(1), y: (yb - h).toFixed(1), width: (xb - xa).toFixed(1), height: h.toFixed(1), fill: COLOR_DIA }, svg);
         }
         // con borde: si hay un solo dato por intervalo (Fortín cada 5 min), mínimo = máximo y el área sola no se ve
-        if (s.ayer) el('path', { d: area(s.ayer), fill: COLOR_AYER, 'fill-opacity': ALFA_AYER, stroke: COLOR_AYER, 'stroke-opacity': 0.24, 'stroke-width': 1, 'stroke-linejoin': 'round' }, svg);
-        el('path', { d: area(s), fill: color, 'fill-opacity': 0.65, stroke: color, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
+        if (s.ayer) el('path', { d: area(s.ayer), fill: COLOR_AYER, 'fill-opacity': ALFA_AYER, stroke: COLOR_AYER, 'stroke-opacity': 0.24, 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        el('path', { d: area(s), fill: rango.linea ? 'none' : color, 'fill-opacity': 0.65, stroke: color, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
 
-        // valor del máximo, adentro a la izquierda: sobre su línea, o debajo si arriba no entra
-        if (smax > 0) {
-          const ym = Math.round(yv(smax)) + 0.5;
-          el('text', { x: m.izq + 4, y: ym - yf >= 14 ? ym - 3 : ym + 12, class: 'tick' }, svg).textContent = Math.round(smax);
+        svg.appendChild(nombre);   // el título, por encima de lo que se sale del gráfico
+        // valor de la línea, adentro a la izquierda: sobre la línea, o debajo si arriba no entra
+        if (ref > 0) {
+          const ym = Math.round(yv(ref)) + 0.5;
+          el('text', { x: m.izq + 4, y: ym - yf >= 14 ? ym - 3 : ym + 12, class: 'tick' }, svg).textContent = Math.round(ref);
         }
 
         // a la derecha: la aguja marca la radiación de ahora (AGUJA_MAX = fondo de escala) y la pila se carga con la
@@ -481,11 +510,19 @@
       if (idx != null) marcar(Math.min(idx, nb - 1));
     }
 
+    // índice de la medición más cercana a la hora t
+    const cercana = (ts, t) => ts.reduce((mejor, v, j) => Math.abs(v - t) < Math.abs(ts[mejor] - t) ? j : mejor, 0);
+
+    // marca el intervalo b; en 2 h, la medición más cercana a la hora tSel
     function marcar(b) {
       if (!vista || !vista.capa) return;
       idx = b;
       const { m, bw, t0 } = vista;
-      const px = m.izq + (b + 0.5) * bw;
+      fila = Math.max(0, Math.min(series.length - 1, fila));
+      const c = series[fila].crudo;
+      if (tSel == null) tSel = t0 + (b + 0.5) * vista.paso;
+      const j = c ? cercana(c.t, tSel) : null;
+      const px = c ? vista.x(c.t[j]) : m.izq + (b + 0.5) * bw;
       vista.capa.setAttribute('visibility', 'visible');
       vista.cruz.setAttribute('x1', px); vista.cruz.setAttribute('x2', px);
 
@@ -493,12 +530,11 @@
       tip.replaceChildren();
       const ini = t0 + b * vista.paso;
       const rangoHora = `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + vista.paso) * 1000)}`;
-      nodo('div', { className: 'h', textContent: vistaHoras <= 24.5 ? rangoHora : `${fmtFecha.format(ini * 1000)} ${rangoHora}` }, tip);
+      nodo('div', { className: 'h', textContent: c ? fmtHoraSeg.format(c.t[j] * 1000) : vistaHoras <= 24.5 ? rangoHora : `${fmtFecha.format(ini * 1000)} ${rangoHora}` }, tip);
       // solo la estación bajo el mouse, con un valor: el más alto del intervalo; donde hoy todavía no hay dato, el de ayer
-      fila = Math.max(0, Math.min(series.length - 1, fila));
       const s = series[fila], uvModo = modo === 'uv';
       const z = s.max[b] == null && s.ayer && s.ayer.max[b] != null ? s.ayer : s;
-      const v = uvModo ? z.uv[b] : z.max[b];
+      const v = c ? (uvModo ? c.uv[j] : c.rad[j]) : uvModo ? z.uv[b] : z.max[b];
       let txt = v == null ? '–' : uvModo ? `UV ${v.toFixed(0)}` : `${Math.round(v)} W/m²`;
       if (v != null && z !== s) txt = 'ayer ' + txt;
       if (!uvModo && s.dias && s.dias.has(diaLocal(ini))) txt += ` · ${s.dias.get(diaLocal(ini)).toFixed(1)} kWh/m²`;
@@ -510,7 +546,7 @@
     }
 
     function ocultar() {
-      idx = null;
+      idx = tSel = null;
       if (vista && vista.capa) vista.capa.setAttribute('visibility', 'hidden');
       $('tooltip').style.display = 'none';
     }
@@ -536,6 +572,7 @@
       const px = (e.clientX - r.left) * (vista.m.izq + vista.W + vista.m.der) / r.width;
       if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
       fila = Math.floor((e.clientY - r.top - vista.m.arr) / FILA);
+      tSel = vista.t0 + (px - vista.m.izq) / vista.W * (vista.t1 - vista.t0);
       marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((px - vista.m.izq) / vista.bw))));
       sobreElDedo(e);
     };
@@ -545,6 +582,15 @@
     svg.addEventListener('blur', ocultar);
     svg.addEventListener('keydown', e => {
       if (!vista || !vista.capa) return;
+      // en 2 h las flechas van de medición en medición
+      const c = series[Math.max(0, Math.min(series.length - 1, fila))].crudo;
+      if (c && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+        const n = c.t.length - 1, s = e.shiftKey ? 12 : 1;
+        const j = idx == null ? n : cercana(c.t, tSel) + (e.key === 'ArrowLeft' ? -s : s);
+        tSel = c.t[e.key === 'Home' ? 0 : e.key === 'End' ? n : Math.max(0, Math.min(n, j))];
+        e.preventDefault();
+        return marcar(Math.max(0, Math.min(vista.nb - 1, Math.floor((tSel - vista.t0) / vista.paso))));
+      }
       const ult = vista.nb - 1, salto = e.shiftKey ? 12 : 1;
       let b = idx == null ? Math.max(0, Math.min(ult, Math.floor((Date.now() / 1000 - vista.t0) / vista.paso))) : idx;
       if (e.key === 'ArrowLeft') b = Math.max(0, b - salto);

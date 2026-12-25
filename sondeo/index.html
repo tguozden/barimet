@@ -17,7 +17,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 4px; font-size: 13px; white-space: nowrap; } }
 
     .viz-root {
       --surface-1: #ffffff;
@@ -70,7 +70,7 @@
       <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Sondeo</h1>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/" aria-current="page">Sondeo</a><a href="/presion/">Presión</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/" aria-current="page">Sondeo</a><a href="/presion/">Presión</a><a href="/mapa/">Mapa</a></nav>
   </div>
 
   <div class="viz-root">
@@ -97,12 +97,12 @@
     const VIEJO_S = 30 * 60;            // las estaciones sin datos en media hora no se grafican
     // Piltri está en El Bolsón, otro valle
     const EXCLUIDAS = ['piltri'];
-    // De los grupos de estaciones a la misma altura (Varadero, Moreno y ckite a 780 m; Belgrano y Fortín a 860–880 m)
-    // solo Varadero y Belgrano llevan barba en la columna; las otras se grafican como puntos, algo transparentes
-    const SIN_BARBA = ['moreno', 'ckite', 'fortín'];
+    // De los grupos de estaciones a la misma altura (Varadero, Moreno y ckite a 780 m; Belgrano, Melipal y Fortín a 860–880 m)
+    // solo Varadero y Melipal llevan barba en la columna; las otras se grafican como puntos, algo transparentes
+    const SIN_BARBA = ['moreno', 'ckite', 'fortín', 'belgrano'];
     const ALFA_EXTRA = 0.8;
     // estaciones cuyos puntos se unen en un perfil (una de cada altura), de abajo hacia arriba
-    const PERFIL = ['varadero', 'belgrano', 'otto', 'frey', 'lynch'];
+    const PERFIL = ['varadero', 'melipal', 'otto', 'frey', 'lynch'];
     // T y Td de hace un rato (solo las de PERFIL): marca gris con una flecha hacia el valor actual
     const ANTES_H = 4;
     const ANTES_MEDIO = 2 * 60;         // promedio de ± 2 min
@@ -190,7 +190,7 @@
         const [r] = await Promise.all([fetch('/api/estaciones'), ...PERFIL.map(cargarHistoria)]);
         if (!r.ok) throw new Error(`error ${r.status}`);
         estaciones = (await r.json()).filter(e => e.altura != null && !EXCLUIDAS.includes(e.nombre.toLowerCase()))
-          .map(e => ({ ...e, t: new Date(e.timestamp).getTime() / 1000 }));
+          .map(e => ({ ...e, ...e.viento_5min, t: new Date(e.timestamp).getTime() / 1000 }));   // viento: el de los últimos 5 min
         $('error').hidden = true;
       } catch (e) {
         $('error').hidden = false;
@@ -246,7 +246,7 @@
 
       // grilla y ejes
       el('rect', { x: m.izq, y: m.arr, width: W, height: H, fill: 'var(--panel)' }, svg);
-      // líneas horizontales solo a la altura de las estaciones de PERFIL (Varadero, Belgrano, Otto, Frey, Lynch)
+      // líneas horizontales solo a la altura de las estaciones de PERFIL (Varadero, Melipal, Otto, Frey, Lynch)
       const alturasPerfil = [...new Set(estaciones.filter(e => PERFIL.includes(e.nombre.toLowerCase()) && e.altura != null).map(e => e.altura))]
         .filter(z => z >= zlo && z <= zhi).sort((a, b) => a - b);
       for (const z of alturasPerfil) {
@@ -310,7 +310,7 @@
       orden.forEach((e, i) => {
         const yl = pos[i];
         barba(svg, bx, yl, e.viento_dir, (e.viento_vel || 0) / 1.852, L);
-        puntos.push({ x: bx, y: yl, nombre: e.nombre, txt: `${Math.round((e.viento_vel || 0) / 1.852)} nudos` });
+        puntos.push({ x: bx, y: yl, nombre: e.nombre, txt: `${Math.round((e.viento_vel || 0) / 1.852)} kt` });
         if (chico) return;
         const t1 = el('text', { x: bx + L + 10, y: yl + 4, class: 'nombre' }, svg);
         t1.textContent = e.nombre;

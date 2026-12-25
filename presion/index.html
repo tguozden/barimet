@@ -90,7 +90,7 @@
     .nav a:hover { text-decoration: none; background: #f0efea; }
     .nav a[aria-current] { background: #1a1a18; color: #fff; }
     .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
-    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 12px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 4px; font-size: 13px; white-space: nowrap; } }
     /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
     .marca { display: flex; align-items: center; gap: 14px; }
     .marca .unrn { display: block; line-height: 0; }
@@ -105,7 +105,7 @@
       <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Presión</h1>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/" aria-current="page">Presión</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/" aria-current="page">Presión</a><a href="/mapa/">Mapa</a></nav>
   </div>
 
   <div class="viz-root">
@@ -140,7 +140,7 @@
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
     // misma paleta y orden que la página de viento: cada estación tiene el mismo color en las dos
-    const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+    const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#8a5a2b', '#00a5c8'];
     const PRIMERA = 'moreno';           // va primera (azul)
     const POR_DEFECTO = ['moreno', 'belgrano', 'lynch', 'fortin'];   // tildadas si la URL no dice otra cosa
     const SERIES = [{ k: 'mar', nombre: 'presión a nivel del mar' }];
