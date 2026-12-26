@@ -81,7 +81,7 @@
       <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Sol</h1>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/" aria-current="page">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/mapa/">Mapa</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/viento/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/" aria-current="page">Sol</a><a href="/rosas/">Rosas</a><a href="/rosas2/">Rosas 2</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/">Mapa</a></nav>
   </div>
 
   <div class="viz-root">
@@ -108,9 +108,9 @@
     // períodos: cuántas horas se muestran y de cuánto es cada barra (la API da el mínimo y el máximo de la radiación en cada una)
     const RANGOS = [
       { k: '2h',  nombre: '2 h',      horas: 2,        paso: 300,   txt: '5 min', linea: true, crudo: true },   // una línea que une todas las mediciones (crudo), sin pintar el área
-      { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min', ayer: true },   // de la salida a la puesta del sol, con ayer de fondo (ayer)
-      { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h' },
-      { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
+      { k: 'hoy', nombre: 'Hoy',      horas: 24,       paso: 300,   txt: '5 min', ayer: true, media: true },   // de la salida a la puesta del sol, con ayer de fondo (ayer)
+      { k: '7d',  nombre: '1 semana', horas: 7 * 24,   paso: 3600,  txt: '1 h', media: true },   // media: con una línea en la media de cada intervalo
+      { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h', media: true },
     ];
     const POR_DEFECTO = RANGOS.find(r => r.k === 'hoy');   // el período con el que arranca
     let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || POR_DEFECTO;
@@ -151,11 +151,12 @@
     // energía que llena la aguja en cada período, kWh/m²: ~8 por día en un día despejado de verano
     const CAPACIDAD = { '2h': 2, hoy: 8, '7d': 56, '30d': 240 };
     const COLOR_AYER = '#000000', ALFA_AYER = 0.13;   // Hoy: la curva de ayer, detrás de la de hoy, como una sombra
-    const COLOR_DIA = '#ffffff';        // 30 días: barras con la energía de cada día, detrás de la curva
+    const COLOR_MEDIA = '#c4211f';      // línea de la radiación media de cada intervalo
     const COLOR_UV = '#7b5cd6';         // área del índice UV
     const MODOS = [{ k: 'sol', nombre: 'sol' }, { k: 'uv', nombre: 'uv' }];
     let modo = 'sol';
     try { if (localStorage.getItem('sol_modo') === 'uv') modo = 'uv'; } catch (e) {}
+    const VIEJO_MS = 30 * 60000;        // sin datos en media hora: la aguja (o el UV de ahora) no se muestra
     const AGUJA_MAX = 1400;             // W/m² que llenan la aguja (la radiación de ahora)
     const EJE_MAX = 1400;               // tope del eje de radiación, W/m²: lo que lo supera se sale del gráfico por arriba
     const LINEA = 1000;                 // W/m² de la línea horizontal, igual en todas las estaciones
@@ -302,17 +303,17 @@
     // ---------- agrupado ----------
     // La API ya devuelve el mínimo y el máximo (W/m²) de cada intervalo; acá solo se ubica cada uno.
     function agrupar(d, t0, nb) {
-      const min = new Array(nb).fill(null), max = new Array(nb).fill(null), uv = new Array(nb).fill(null), uvmin = new Array(nb).fill(null);
+      const min = new Array(nb).fill(null), max = new Array(nb).fill(null), media = new Array(nb).fill(null), uv = new Array(nb).fill(null), uvmin = new Array(nb).fill(null);
       d.t.forEach((t, i) => {
         const b = Math.round((t - t0) / rango.paso);
-        if (b >= 0 && b < nb) { min[b] = d.min[i]; max[b] = d.max[i]; uv[b] = d.uv ? d.uv[i] : null; uvmin[b] = d.uv_min ? d.uv_min[i] : null; }
+        if (b >= 0 && b < nb) { min[b] = d.min[i]; max[b] = d.max[i]; media[b] = d.media ? d.media[i] : null; uv[b] = d.uv ? d.uv[i] : null; uvmin[b] = d.uv_min ? d.uv_min[i] : null; }
       });
       // en 2 h el total se suma acá: el pedido a la API empieza unos minutos antes que la ventana
       const total = rango.k === '2h' ? d.t.reduce((a, t, i) => a + (t >= t0 ? d.energia[i] : 0), 0) : d.total;
       // las mediciones una por una, solo las de la ventana (el pedido empieza unos minutos antes)
       const c = d.crudo, js = c ? c.t.map((t, j) => j).filter(j => c.t[j] >= t0) : [];
       const crudo = js.length ? { t: js.map(j => c.t[j]), rad: js.map(j => c.rad[j]), uv: js.map(j => c.uv[j]) } : null;
-      return { min, max, uv, uvmin, total, crudo };
+      return { min, max, media, uv, uvmin, total, crudo };
     }
 
     // energía de cada día (kWh/m²): Map de día local (días desde 1970) a la suma de sus intervalos. El primer día
@@ -398,7 +399,6 @@
       const uvModo = modo === 'uv';
       const uvTope = Math.max(1, ...series.flatMap(s => [s, s.ayer]).filter(Boolean).flatMap(z => z.uv.filter(v => v != null)));   // de noche, que no quede en 0
       const ymax = uvModo ? 1.08 * uvTope : EJE_MAX;
-      const emax = 1.08 * Math.max(0.5, ...series.flatMap(s => s.dias ? [...s.dias.values()] : []));   // escala propia de las barras, común a todas
       const hueco = Math.max(2.5 * paso, 600);
       const cap = CAPACIDAD[rango.k];
 
@@ -412,7 +412,8 @@
 
         const nombre = el('text', { x: m.izq, y: y0 + 13, class: 'nombre' }, svg);
         nombre.textContent = s.nombre;
-        const u = ultimos[s.clave];
+        // valores de ahora: solo si la estación transmitió hace poco
+        const ult = ultimos[s.clave], u = ult && Date.now() - new Date(ult.timestamp) < VIEJO_MS ? ult : null;
         // en sol el valor de ahora está en la aguja; en uv no hay aguja y va al lado del nombre
         if (uvModo && u && u.uv != null) el('tspan', { class: 'sub', dx: 8 }, nombre).textContent = `UV ${num(u.uv)}`;
 
@@ -420,6 +421,12 @@
         if (i === 0 && series.some(z => z.ayer)) {
           el('text', { x: m.izq + W, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px', 'fill-opacity': 0.8 }, svg).textContent = 'ayer';
           el('rect', { x: m.izq + W - 36, y: y0 + 5, width: 9, height: 8, fill: COLOR_AYER, 'fill-opacity': ALFA_AYER }, svg);
+        }
+
+        if (i === 0 && rango.media && !uvModo && series.some(z => z.media.some(v => v != null))) {
+          const xm = m.izq + W - (series.some(z => z.ayer) ? 46 : 0);      // a la izquierda de "ayer", si está
+          el('text', { x: xm, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px' }, svg).textContent = 'media';
+          el('line', { x1: xm - 48, x2: xm - 36, y1: y0 + 9.5, y2: y0 + 9.5, stroke: COLOR_MEDIA, 'stroke-width': 2 }, svg);
         }
 
         // fondo gris con líneas blancas: las horas y una sola horizontal, con su valor: en sol, LINEA; en uv, el máximo de la estación
@@ -465,14 +472,12 @@
             : 'M' + bs.map(b => P(b, hi(b))).join('L') + 'L' + bs.slice().reverse().map(b => P(b, lo(b))).join('L') + 'Z').join('');
         };
         const color = uvModo ? COLOR_UV : COLOR;
-        // 30 días: detrás, una barra por día de la salida a la puesta del sol (el ancho son las horas de luz)
-        if (s.dias && !uvModo) for (const [dia, v] of s.dias) {
-          const xa = x(amanecer(dia)), xb = x(Math.min(amanecer(dia, true), t1)), h = v / emax * ALTO;
-          if (v > 0 && xb > xa) el('rect', { x: xa.toFixed(1), y: (yb - h).toFixed(1), width: (xb - xa).toFixed(1), height: h.toFixed(1), fill: COLOR_DIA }, svg);
-        }
         // con borde: si hay un solo dato por intervalo (Fortín cada 5 min), mínimo = máximo y el área sola no se ve
         if (s.ayer) el('path', { d: area(s.ayer), fill: COLOR_AYER, 'fill-opacity': ALFA_AYER, stroke: COLOR_AYER, 'stroke-opacity': 0.24, 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
         el('path', { d: area(s), fill: rango.linea ? 'none' : color, 'fill-opacity': 0.65, stroke: color, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+
+        if (rango.media && !uvModo) el('path', { d: tramosDe(s.media).map(bs => 'M' + bs.map(b => X(b) + ',' + yv(s.media[b]).toFixed(1)).join('L')).join(''),
+          fill: 'none', stroke: COLOR_MEDIA, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
 
         svg.appendChild(nombre);   // el título, por encima de lo que se sale del gráfico
         // valor de la línea, adentro a la izquierda: sobre la línea, o debajo si arriba no entra
@@ -537,6 +542,7 @@
       const v = c ? (uvModo ? c.uv[j] : c.rad[j]) : uvModo ? z.uv[b] : z.max[b];
       let txt = v == null ? '–' : uvModo ? `UV ${v.toFixed(0)}` : `${Math.round(v)} W/m²`;
       if (v != null && z !== s) txt = 'ayer ' + txt;
+      if (rango.media && !uvModo && s.media[b] != null) txt += ` · media ${Math.round(s.media[b])}`;
       if (!uvModo && s.dias && s.dias.has(diaLocal(ini))) txt += ` · ${s.dias.get(diaLocal(ini)).toFixed(1)} kWh/m²`;
       nodo('b', { textContent: txt }, nodo('div', { className: 'v' }, tip));
       tip.style.display = 'block';

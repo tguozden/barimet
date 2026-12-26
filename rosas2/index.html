@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rosas 2 — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem;
+              display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 4px; font-size: 13px; white-space: nowrap; } }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --panel: #ebebeb;          /* fondo gris y grilla blanca, como ggplot2 / seaborn darkgrid */
+      --grid: #ffffff;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+    }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin-bottom: 12px; }
+    .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
+    .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
+    .chk input { accent-color: var(--text-primary); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+    .chk:has(input:not(:checked)) { color: var(--text-secondary); }
+    .chk:has(input:disabled) { opacity: .45; cursor: default; }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+    /* celular: los nombres de las columnas quedan a la vista al bajar */
+    #cabecera { display: none; position: sticky; top: 0; z-index: 1; background: var(--surface-1); padding: 6px 0; font-size: 13px; font-weight: 600; text-align: center; }
+    #grafico { position: relative; transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .nombre { font-size: 13px; font-weight: 600; fill: var(--text-primary); }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+    .tooltip { position: absolute; pointer-events: none; z-index: 2; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 5px 9px; font-size: 12px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; display: none; }
+    .tooltip .h { color: var(--text-secondary); }
+    /* tramos de velocidad; en celular, arriba de las rosas */
+    #leyenda { display: none; justify-content: flex-end; align-items: center; gap: 7px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    #leyenda .tira { display: inline-flex; border: 1px solid #444; }
+    #leyenda i { width: 16px; height: 12px; }
+    @media (max-width: 600px) { #leyenda i { width: 8px; } }
+    #ver-info { display: block; margin: 14px auto 0; padding: 5px 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); color: var(--text-secondary); font: inherit; font-size: 14px; cursor: pointer; }
+    #ver-info[aria-expanded=true] { background: #1a1a18; color: #fff; }
+    #info { max-width: 720px; margin: 12px auto 0; font-size: 14px; line-height: 1.5; }
+    #info li { margin: 0 0 8px 18px; }
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) { body { padding: 1rem; } .card { padding: 4px 6px 8px; } .card:not(#info) { display: flex; flex-direction: column; } #info { padding: 12px 14px 6px; } #leyenda { order: -1; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 2px; } }
+    /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
+    .marca { display: flex; align-items: center; gap: 14px; }
+    .marca .unrn { display: block; line-height: 0; }
+    .marca .unrn img { height: 26px; width: auto; }
+    @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="marca">
+      <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
+      <h1>Rosas de vientos</h1>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/viento/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/rosas2/" aria-current="page">Rosas 2</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/">Mapa</a></nav>
+  </div>
+
+  <div class="viz-root">
+    <fieldset class="estaciones" id="estaciones"><legend>Estaciones</legend></fieldset>
+    <div class="card">
+      <div id="cabecera"></div>
+      <div id="grafico"><svg id="svg" role="img" aria-label="Rosas de vientos"></svg><div class="tooltip" id="tooltip"></div></div>
+      <div id="leyenda"></div>
+      <div class="error" id="error" hidden></div>
+    </div>
+    <button type="button" id="ver-info" aria-expanded="false" aria-controls="info">info</button>
+    <div class="card" id="info" hidden>
+      <ul>
+        <li><b>Cada rosa</b> resume 4 horas de viento medio, en promedios de 5 minutos. No muestra las ráfagas.</li>
+        <li><b>Colores parecidos:</b> intensidad pareja. <b>Muchos colores:</b> la intensidad varió. Una franja fina más roja que el resto en la punta es una subida corta.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="footer"><a href="https://barimet.goatcounter.com" target="_blank">visitas</a></div>
+
+  <script>
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    const HORAS = 48, BLOQUE = 4 * 3600, NB = HORAS * 3600 / BLOQUE;     // una rosa por bloque de 4 h (0-4, 4-8...)
+    const PASO = 300;                   // intervalos que se piden a la API
+    const SECTORES = 16;
+    const CALMA = 1;                    // km/h: con menos viento medio, la dirección no cuenta
+    const REFRESCO_MS = 300000;
+    const MAX_COLUMNAS = 3;             // estaciones a la vez en celular
+    const NS = 'http://www.w3.org/2000/svg';
+    const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+    const PRIMERA = 'moreno';
+    const POR_DEFECTO = ['otto', 'varadero', 'moreno'];
+    const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
+    const unidad = UNIDADES[localStorage.getItem('unidad')] || UNIDADES.kmh;     // la elegida en /viento/
+    // un color por décimo del máximo de la estación, del más suave al más fuerte
+    // (paleta jet, la clásica de MATLAB)
+    const TRAMOS = ['#000080', '#0000f1', '#0063ff', '#00d4ff', '#47ffb8', '#b8ff47', '#ffd500', '#ff6300', '#f10000', '#800000'];
+
+    const $ = id => document.getElementById(id);
+    const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const fmtHora = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
+    const fmtDia = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'short', day: 'numeric' });
+    const celular = () => window.innerWidth <= 600;
+
+    let estaciones = [];                // [{nombre, clave}]
+    let elegidas = new Set();
+    const datos = {};                   // clave -> respuesta de /api/viento
+    let celdas = [];                    // rosas dibujadas, para el tooltip
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    function nodo(tag, props, padre) {
+      const e = document.createElement(tag);
+      Object.assign(e, props);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    // la ventana termina al final del bloque en curso
+    function inicio() {
+      return Math.ceil((Date.now() / 1000 + OFFSET) / BLOQUE) * BLOQUE - OFFSET - HORAS * 3600;
+    }
+
+    // ---------- estaciones y selección ----------
+    const tildadas = () => estaciones.filter(e => elegidas.has(e.clave));
+    const mostradas = () => celular() ? tildadas().slice(0, MAX_COLUMNAS) : tildadas();
+    function escribirURL() {
+      const claves = tildadas().map(e => e.clave);
+      const def = claves.length === POR_DEFECTO.length && POR_DEFECTO.every(c => elegidas.has(c));
+      history.replaceState(null, '', def ? location.pathname : `?estaciones=${claves.join(',')}`);
+    }
+    // en celular, con el máximo de columnas no se pueden tildar más
+    function limitar() {
+      const lleno = celular() && elegidas.size >= MAX_COLUMNAS;
+      for (const inp of $('estaciones').querySelectorAll('input')) inp.disabled = lleno && !inp.checked;
+    }
+    async function cargarEstaciones() {
+      let nombres;
+      try {
+        const r = await fetch('/api/estaciones');
+        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+      } catch (e) { nombres = ['Moreno']; }
+      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
+      const existe = c => estaciones.some(e => e.clave === c);
+      const pedidas = (new URLSearchParams(location.search).get('estaciones') || '').split(',').map(normalizar).filter(existe);
+      elegidas = new Set(pedidas.length ? pedidas : POR_DEFECTO.filter(existe));
+      if (celular()) elegidas = new Set([...elegidas].slice(0, MAX_COLUMNAS));
+      for (const e of estaciones) {
+        const lab = nodo('label', { className: 'chk' }, $('estaciones'));
+        const inp = nodo('input', { type: 'checkbox', checked: elegidas.has(e.clave) }, lab);
+        lab.appendChild(document.createTextNode(e.nombre));
+        inp.addEventListener('change', () => {
+          if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          limitar();
+          escribirURL();
+          cargar(false);
+        });
+      }
+      limitar();
+      escribirURL();
+    }
+
+    // ---------- datos ----------
+    async function traer(e) {
+      const r = await fetch(`/api/viento/${encodeURIComponent(e.clave)}?horas=${(Date.now() / 1000 - inicio()) / 3600}&paso=${PASO}`);
+      if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
+      datos[e.clave] = await r.json();
+      datos[e.clave].cargado = Date.now();
+    }
+    async function cargar(todas) {
+      const faltan = tildadas().filter(e => todas || !datos[e.clave] || Date.now() - datos[e.clave].cargado > REFRESCO_MS);
+      if (faltan.length) $('grafico').classList.add('cargando');
+      const fallas = (await Promise.allSettled(faltan.map(traer))).filter(r => r.status === 'rejected').map(r => r.reason.message);
+      $('error').hidden = !fallas.length;
+      $('error').textContent = fallas.length ? `No se pudieron cargar los datos (${fallas.join(', ')})` : '';
+      $('grafico').classList.remove('cargando');
+      dibujar();
+    }
+
+    // por bloque: intervalos de 5 min que el viento vino de cada sector (0 = N), cuántos hay con datos y el viento medio
+    // `maximo`: el mayor viento medio de 5 min de la estación en las 48 h; los tramos son décimos de ese valor
+    function contar(d, t0) {
+      const maximo = Math.max(0, ...d.medio.filter((m, i) => m != null && d.t[i] >= t0));
+      const r = Array.from({ length: NB }, () => ({ sector: Array(SECTORES).fill(0), tramo: Array.from({ length: SECTORES }, () => TRAMOS.map(() => 0)), n: 0, suma: 0, maximo }));
+      d.t.forEach((t, i) => {
+        const b = Math.floor((t - t0) / BLOQUE);
+        if (b < 0 || b >= NB || d.medio[i] == null) return;
+        r[b].n++;
+        r[b].suma += d.medio[i];
+        if (d.dir[i] != null && d.medio[i] >= CALMA) {
+          const k = Math.round(d.dir[i] / 360 * SECTORES) % SECTORES;
+          r[b].sector[k]++;
+          r[b].tramo[k][Math.min(TRAMOS.length - 1, Math.floor(TRAMOS.length * d.medio[i] / maximo))]++;
+        }
+      });
+      return r;
+    }
+
+    // ---------- gráfico ----------
+    // el área del pétalo es proporcional al tiempo que el viento vino de ahí; si vino siempre del mismo sector, llega al
+    // círculo. En el bloque en curso, en proporción al tiempo transcurrido, y con el círculo punteado
+    // cada pétalo va dividido por tramos de velocidad: el más suave en el centro
+    function rosa(padre, cx, cy, R, c, total) {
+      if (!c.n) return;                 // sin datos: queda vacío
+      const fondo = el('g', { fill: 'none', stroke: 'var(--grid)', 'stroke-width': 1 }, padre);
+      const circulo = el('circle', { cx, cy, r: R }, fondo);
+      if (total < BLOQUE / PASO) { circulo.setAttribute('stroke', '#999'); circulo.setAttribute('stroke-dasharray', '3 3'); }
+      el('path', { d: `M${cx - R},${cy}h${2 * R}M${cx},${cy - R}v${2 * R}` }, fondo);
+      const medio = Math.PI / SECTORES;
+      const P = (a, r) => (cx + r * Math.sin(a)).toFixed(1) + ',' + (cy - r * Math.cos(a)).toFixed(1);
+      const radio = n => R * Math.sqrt(Math.min(1, n / total));
+      TRAMOS.forEach((color, j) => {
+        const d = c.tramo.map((ns, k) => {
+          if (!ns[j]) return '';
+          const antes = ns.slice(0, j).reduce((a, n) => a + n, 0), a0 = 2 * medio * k - medio, a1 = a0 + 2 * medio;
+          const r0 = radio(antes), r1 = radio(antes + ns[j]);
+          return `M${P(a0, r0)}L${P(a0, r1)}A${r1.toFixed(1)},${r1.toFixed(1)} 0 0 1 ${P(a1, r1)}L${P(a1, r0)}` +
+                 (r0 ? `A${r0.toFixed(1)},${r0.toFixed(1)} 0 0 0 ${P(a0, r0)}` : '') + 'Z';
+        }).join('');
+        if (d) el('path', { d, fill: color }, padre);
+      });
+      // contorno del pétalo entero
+      const borde = c.sector.map((n, k) => {
+        const a = 2 * medio * k, x = radio(n);
+        return n ? `M${P(a, 0)}L${P(a - medio, x)}A${x.toFixed(1)},${x.toFixed(1)} 0 0 1 ${P(a + medio, x)}Z` : '';
+      }).join('');
+      if (borde) el('path', { d: borde, fill: 'none', stroke: '#444', 'stroke-width': 0.6, 'stroke-linejoin': 'round' }, padre);
+    }
+
+    function dibujar() {
+      const svg = $('svg'), cab = $('cabecera');
+      svg.replaceChildren();
+      cab.replaceChildren();
+      celdas = [];
+      ocultar();
+      const col = celular(), t0 = inicio(), sel = mostradas().filter(e => datos[e.clave]);
+      const ancho = svg.clientWidth || 800;
+      const izq = col ? 46 : 84, abj = col ? 4 : 24;
+      const W = ancho - izq - (col ? 0 : 18);
+      // compu: una fila por estación, el tiempo hacia la derecha. Celular: una columna por estación, lo último arriba
+      const lx = col ? W / Math.max(sel.length, 1) : W / NB;
+      const ly = col ? Math.min(lx, 100) : lx;
+      const alto = sel.length ? (col ? NB : sel.length) * ly + abj : 120;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      $('leyenda').style.display = sel.length ? 'flex' : 'none';
+      cab.style.display = col && sel.length ? 'grid' : 'none';
+      if (!sel.length) {
+        const texto = elegidas.size ? 'Sin datos' : 'Elegí una o más estaciones';
+        el('text', { x: ancho / 2, y: alto / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = texto;
+        return;
+      }
+      const H = alto - abj, R = Math.min(lx, ly) / 2 - 4;
+      el('rect', { x: izq, y: 0, width: W, height: H, fill: 'var(--panel)' }, svg);
+      const linea = (x1, y1, x2, y2, w) => el('line', { x1, y1, x2, y2, stroke: 'var(--grid)', 'stroke-width': w, 'shape-rendering': 'crispEdges' }, svg);
+      const medianoche = t => (t + OFFSET) % 86400 === 0;
+
+      // divisiones de los bloques (la medianoche, más gruesa) y su hora
+      for (let b = 0; b <= NB; b++) {
+        const t = t0 + b * BLOQUE, p = (col ? NB - b : b) * (col ? ly : lx);
+        if (b > 0 && b < NB) col ? linea(izq, p, izq + W, p, medianoche(t) ? 3 : 1) : linea(izq + p, 0, izq + p, H, medianoche(t) ? 3 : 1);
+        const texto = (medianoche(t) ? fmtDia : fmtHora).format(t * 1000);
+        if (!col) el('text', { x: izq + p, y: H + 17, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = texto;
+        else el('text', { x: izq - 5, y: Math.min(Math.max(p + 4, 10), H), 'text-anchor': 'end', class: 'tick' }, svg).textContent = texto;
+      }
+      if (col) {
+        cab.style.gridTemplateColumns = `repeat(${sel.length}, 1fr)`;
+        cab.style.paddingLeft = izq + 'px';
+      }
+      sel.forEach((e, i) => {
+        if (col) nodo('div', { textContent: e.nombre }, cab);
+        else {
+          el('text', { x: 0, y: (i + 0.5) * ly + 4, class: 'nombre' }, svg).textContent = e.nombre;
+          if (i) linea(izq, i * ly, izq + W, i * ly, 1);
+        }
+        contar(datos[e.clave], t0).forEach((c, b) => {
+          const cx = izq + ((col ? i : b) + 0.5) * lx, cy = ((col ? NB - 1 - b : i) + 0.5) * ly;
+          // intervalos de 5 min del bloque hasta la última carga (todos, si ya terminó)
+          const pasados = Math.ceil((datos[e.clave].cargado / 1000 - t0 - b * BLOQUE) / PASO);
+          rosa(svg, cx, cy, R, c, Math.max(1, Math.min(BLOQUE / PASO, pasados)));
+          celdas.push({ e, c, t: t0 + b * BLOQUE, cx, cy });
+        });
+      });
+      svg.setAttribute('aria-label', `Rosas de vientos cada 4 horas, últimas 48 horas, en ${sel.map(e => e.nombre).join(', ')}`);
+      dibujar.lx = lx; dibujar.ly = ly;
+    }
+
+    // ---------- tooltip ----------
+    function ocultar() { $('tooltip').style.display = 'none'; }
+    function mover(ev) {
+      const r = $('svg').getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+      const s = celdas.find(s => Math.abs(x - s.cx) <= dibujar.lx / 2 && Math.abs(y - s.cy) <= dibujar.ly / 2);
+      if (!s || !s.c.n) return ocultar();
+      const tip = $('tooltip');
+      tip.replaceChildren();
+      nodo('div', { className: 'h', textContent: `${fmtDia.format(s.t * 1000)} ${fmtHora.format(s.t * 1000)}–${fmtHora.format((s.t + BLOQUE) * 1000)}` }, tip);
+      nodo('b', { textContent: `${s.e.nombre} · medio ${(s.c.suma / s.c.n * unidad.f).toFixed(1)} ${unidad.nombre}` }, tip);
+      // los tres sectores de donde más vino, en porcentaje del tiempo con datos
+      const mayores = s.c.sector.map((n, k) => ({ n, k })).filter(o => o.n).sort((a, b) => b.n - a.n).slice(0, 3);
+      nodo('div', { textContent: mayores.map(o => `${PUNTOS[o.k]} ${Math.round(100 * o.n / s.c.n)} %`).join(' · ') || 'calma' }, tip);
+      nodo('div', { className: 'h', textContent: `máximo en 48 hs: ${(s.c.maximo * unidad.f).toFixed(1)} ${unidad.nombre}` }, tip);
+      tip.style.display = 'block';
+      // arriba de la rosa, para que no la tape ni quede bajo el dedo; si no entra en la pantalla, abajo
+      const arriba = s.cy - dibujar.ly / 2 - tip.offsetHeight - 4;
+      tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, s.cx - tip.offsetWidth / 2)) + 'px';
+      tip.style.top = (r.top + arriba < 4 ? s.cy + dibujar.ly / 2 + 4 : arriba) + 'px';
+    }
+    $('svg').addEventListener('pointermove', mover);
+    $('svg').addEventListener('pointerdown', mover);
+    $('svg').addEventListener('pointerleave', ocultar);
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { limitar(); dibujar(); }, 150); });
+
+    nodo('span', { textContent: '0' }, $('leyenda'));
+    const tira = nodo('span', { className: 'tira' }, $('leyenda'));
+    for (const c of TRAMOS) nodo('i', {}, tira).style.background = c;
+    nodo('span', { textContent: '100 % del máximo de cada estación' }, $('leyenda'));
+
+    $('ver-info').addEventListener('click', () => {
+      const abrir = $('info').hidden;
+      $('info').hidden = !abrir;
+      $('ver-info').setAttribute('aria-expanded', abrir);
+    });
+
+    // ---------- arranque ----------
+    cargarEstaciones().then(() => cargar(true));
+    setInterval(() => { if (!document.hidden) cargar(true); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(false); });
+  </script>
+
+  <script data-goatcounter="https://barimet.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+
+</body>
+</html>

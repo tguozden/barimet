@@ -484,7 +484,7 @@ def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = No
     with Session(engine) as session:
         filas = session.execute(
             text("""SELECT b / :paso * :paso AS b, min(minimo) AS minimo, max(maximo) AS maximo, max(uv) AS uv, min(uv_min) AS uv_min,
-                           sum(suma / n) * 300 / 3600000.0 AS energia FROM sol_5min
+                           avg(suma / n) AS media, sum(suma / n) * 300 / 3600000.0 AS energia FROM sol_5min
                     WHERE estacion_id = :p AND b >= :desde AND b < :fin GROUP BY 1 ORDER BY 1"""),
             {"p": passkey, "desde": desde, "paso": paso, "fin": fin},
         ).all()
@@ -515,6 +515,7 @@ def sol(estacion: str, horas: float = 8, paso: int = 300, hasta: int | None = No
         "t": [int(f.b) for f in filas],
         "min": [round(float(f.minimo), 1) for f in filas],
         "max": [round(float(f.maximo), 1) for f in filas],
+        "media": [None if f.media is None else round(float(f.media), 1) for f in filas],   # promedio de los 5 min con datos
         "uv": [None if f.uv is None else round(float(f.uv), 1) for f in filas],   # índice UV máximo de cada intervalo
         "uv_min": [None if f.uv_min is None else round(float(f.uv_min), 1) for f in filas],
         "energia": [round(float(f.energia or 0), 4) for f in filas],   # kWh/m² de cada intervalo

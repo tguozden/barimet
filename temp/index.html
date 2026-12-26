@@ -107,7 +107,7 @@
       <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
       <h1>Temperatura</h1>
     </div>
-    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/">Viento</a><a href="/temp/" aria-current="page">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/mapa/">Mapa</a></nav>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/viento/">Viento</a><a href="/temp/" aria-current="page">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/rosas2/">Rosas 2</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/">Mapa</a></nav>
   </div>
 
   <div class="viz-root">
@@ -139,10 +139,13 @@
     // períodos: 8 h con cada medición; los largos, con el promedio de cada intervalo de `paso` segundos (lo calcula la API)
     const RANGOS = [
       { k: '8h',  nombre: '8 h',      horas: 8,       paso: 0,    refresco: 60000 },
+      { k: '48h', nombre: '48 h',     horas: 48,      paso: 300,  refresco: 300000,
+        estaciones: ['lynch', 'otto', 'frey', 'melipal', 'moreno'] },      // las tildadas por defecto en este período
       { k: '7d',  nombre: '1 semana', horas: 7 * 24,  paso: 1800, refresco: 600000 },
       { k: '30d', nombre: '30 días',  horas: 30 * 24, paso: 3600, refresco: 600000 },
     ];
-    let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
+    const RANGO_INICIAL = RANGOS.find(r => r.k === '48h');
+    let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGO_INICIAL;
     // 30 días: un valor por día, los últimos 30 con hoy, que va con lo medido hasta ahora
     const porDia = () => rango.k === '30d';
     const HORAS_DIA = 18;               // horas con datos que necesita un día para contar (hoy, el último, no las necesita)
@@ -160,7 +163,12 @@
     const NS = 'http://www.w3.org/2000/svg';
     // misma paleta y orden que la página de viento: cada estación tiene el mismo color en las dos
     const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#8a5a2b', '#00a5c8'];
-    const PRIMERA = 'moreno';           // va primera (azul) y es la tildada por defecto
+    const PRIMERA = 'moreno';           // va primera (azul) y es la tildada por defecto, salvo en los períodos con `estaciones`
+    const porDefecto = () => {
+      const claves = (rango.estaciones || []).filter(c => estaciones.some(e => e.clave === c));
+      return claves.length ? claves : [PRIMERA];
+    };
+    const esPorDefecto = () => { const d = porDefecto(); return elegidas.size === d.length && d.every(c => elegidas.has(c)); };
     const SERIES = [{ k: 'temp', nombre: 'temperatura' }, { k: 'rocio', nombre: 'punto de rocío' }];
     // las dos variables se pueden ocultar (la temperatura, solo si se ve el rocío); la elección queda en localStorage
     let verRocio = localStorage.getItem('rocio') !== 'no';
@@ -219,13 +227,13 @@
     // ---------- estaciones y selección ----------
     function leerURL() {
       const lista = new URLSearchParams(location.search).get('estaciones');
-      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [PRIMERA];
+      return lista ? lista.split(',').map(normalizar).filter(Boolean) : [];
     }
     function escribirURL() {
       const claves = estaciones.filter(e => elegidas.has(e.clave)).map(e => e.clave);
       const p = [];
-      if (!(claves.length === 1 && claves[0] === PRIMERA)) p.push(`estaciones=${claves.join(',')}`);
-      if (rango !== RANGOS[0]) p.push(`rango=${rango.k}`);
+      if (!esPorDefecto()) p.push(`estaciones=${claves.join(',')}`);
+      if (rango !== RANGO_INICIAL) p.push(`rango=${rango.k}`);
       history.replaceState(null, '', p.length ? `?${p.join('&')}` : location.pathname);
     }
 
@@ -235,9 +243,17 @@
         const b = nodo('button', { type: 'button', textContent: r.nombre }, $('rangos'));
         b.setAttribute('role', 'radio');
         b.dataset.k = r.k;
-        b.addEventListener('click', () => { rango = r; marcarRango(); escribirURL(); idx = null; cargar(false); });
+        b.addEventListener('click', () => {
+          const eraPorDefecto = esPorDefecto();      // una selección hecha a mano se mantiene al cambiar de período
+          rango = r;
+          if (eraPorDefecto) { elegidas = new Set(porDefecto()); marcarEstaciones(); }
+          marcarRango(); escribirURL(); idx = null; cargar(false);
+        });
       }
       marcarRango();
+    }
+    function marcarEstaciones() {
+      for (const inp of $('estaciones').querySelectorAll('input')) inp.checked = elegidas.has(inp.value);
     }
     function marcarRango() {
       for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
@@ -253,13 +269,13 @@
       estaciones = nombres.map((nombre, i) => ({ nombre, clave: normalizar(nombre), color: COLORES[i % COLORES.length] }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
-      elegidas = new Set(pedidas.length ? pedidas : [PRIMERA]);
+      elegidas = new Set(pedidas.length ? pedidas : porDefecto());
 
       const fs = $('estaciones');
       for (const e of estaciones) {
         const lab = nodo('label', { className: 'chk' }, fs);
         lab.style.setProperty('--c', e.color);
-        const inp = nodo('input', { type: 'checkbox', checked: elegidas.has(e.clave) }, lab);
+        const inp = nodo('input', { type: 'checkbox', value: e.clave, checked: elegidas.has(e.clave) }, lab);
         nodo('i', {}, lab);
         lab.appendChild(document.createTextNode(e.nombre));
         inp.addEventListener('change', () => {
@@ -382,8 +398,9 @@
       return { lo, hi, paso };
     }
     function ticksTiempo(t0, t1, ancho) {
-      const pasos = rango.paso ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [900, 1800, 3600, 7200, 10800, 21600];
-      const maxTicks = Math.max(3, Math.floor(ancho / (rango.paso ? 60 : 70)));
+      const dias = rango.horas > 48;
+      const pasos = dias ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [900, 1800, 3600, 7200, 10800, 21600, 43200];
+      const maxTicks = Math.max(3, Math.floor(ancho / (dias ? 60 : 70)));
       const paso = pasos.find(p => (t1 - t0) / p <= maxTicks) || pasos[pasos.length - 1];
       const ticks = [];
       for (let t = Math.ceil((t0 + OFFSET) / paso) * paso - OFFSET; t <= t1; t += paso) ticks.push(t);
@@ -430,7 +447,7 @@
         el('line', { x1: x(t), x2: x(t), y1: m.arr, y2: m.arr + H, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         const xt = Math.min(Math.max(x(t), 18), ancho - 18);   // media etiqueta HH:MM ≈ 17 px
-        el('text', { x: xt, y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '8h' ? fmtHora : rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
+        el('text', { x: xt, y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '8h' || (rango.k === '48h' && (t + OFFSET) % 86400) ? fmtHora : rango.k === '48h' || rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
       }
 
       const vacio = texto => {
