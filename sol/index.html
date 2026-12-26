@@ -152,6 +152,7 @@
     const CAPACIDAD = { '2h': 2, hoy: 8, '7d': 56, '30d': 240 };
     const COLOR_AYER = '#000000', ALFA_AYER = 0.13;   // Hoy: la curva de ayer, detrás de la de hoy, como una sombra
     const COLOR_MEDIA = '#c4211f';      // línea de la radiación media de cada intervalo
+    const COLOR_MEDIA_AYER = '#9c9c9c'; // Hoy: la media de ayer
     const COLOR_UV = '#7b5cd6';         // área del índice UV
     const MODOS = [{ k: 'sol', nombre: 'sol' }, { k: 'uv', nombre: 'uv' }];
     let modo = 'sol';
@@ -316,18 +317,6 @@
       return { min, max, media, uv, uvmin, total, crudo };
     }
 
-    // energía de cada día (kWh/m²): Map de día local (días desde 1970) a la suma de sus intervalos. El primer día
-    // no va si la ventana empieza después de que amaneció: estaría incompleto.
-    const diaLocal = t => Math.floor((t + OFFSET) / 86400);
-    function energiaPorDia(d, t0) {
-      const dias = new Map();
-      if (d.energia) d.t.forEach((t, i) => {
-        const dia = diaLocal(t);
-        if (amanecer(dia) >= t0) dias.set(dia, (dias.get(dia) || 0) + d.energia[i]);
-      });
-      return dias;
-    }
-
     function ticksTiempo(t0, t1, ancho) {
       const largo = ventana().horas > 24;
       const pasos = largo ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [1800, 3600, 7200, 10800];
@@ -366,7 +355,6 @@
       vistaHoras = horas;
       series = estaciones.filter(e => elegidas.has(e.clave) && datos[`${rango.k}|${e.clave}`])
                          .map(e => ({ ...e, ...agrupar(datos[`${rango.k}|${e.clave}`], t0, nb),
-                                       dias: rango.k === '30d' ? energiaPorDia(datos[`${rango.k}|${e.clave}`], t0) : null,
                                        ayer: rango.ayer && datos[claveAyer(e, t0)] ? agrupar(datos[claveAyer(e, t0)], t0, nb) : null }));
 
       // lo que en la primera estación se sale por arriba del gráfico necesita lugar en el borde del dibujo
@@ -425,8 +413,10 @@
 
         if (i === 0 && rango.media && !uvModo && series.some(z => z.media.some(v => v != null))) {
           const xm = m.izq + W - (series.some(z => z.ayer) ? 46 : 0);      // a la izquierda de "ayer", si está
-          el('text', { x: xm, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px' }, svg).textContent = 'media';
-          el('line', { x1: xm - 48, x2: xm - 36, y1: y0 + 9.5, y2: y0 + 9.5, stroke: COLOR_MEDIA, 'stroke-width': 2 }, svg);
+          const txt = el('text', { x: xm, y: y0 + 13, 'text-anchor': 'end', class: 'sub', style: 'font-size: 11px' }, svg);
+          txt.textContent = 'media';
+          const xl = xm - txt.getComputedTextLength() - 4;
+          el('line', { x1: xl - 12, x2: xl, y1: y0 + 9.5, y2: y0 + 9.5, stroke: COLOR_MEDIA, 'stroke-width': 2 }, svg);
         }
 
         // fondo gris con líneas blancas: las horas y una sola horizontal, con su valor: en sol, LINEA; en uv, el máximo de la estación
@@ -474,10 +464,14 @@
         const color = uvModo ? COLOR_UV : COLOR;
         // con borde: si hay un solo dato por intervalo (Fortín cada 5 min), mínimo = máximo y el área sola no se ve
         if (s.ayer) el('path', { d: area(s.ayer), fill: COLOR_AYER, 'fill-opacity': ALFA_AYER, stroke: COLOR_AYER, 'stroke-opacity': 0.24, 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        const lineaMedia = (z, col, w) => {
+          if (rango.media && !uvModo) el('path', { d: tramosDe(z.media).map(bs => 'M' + bs.map(b => X(b) + ',' + yv(z.media[b]).toFixed(1)).join('L')).join(''),
+            fill: 'none', stroke: col, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        };
+        if (s.ayer) lineaMedia(s.ayer, COLOR_MEDIA_AYER, 1.3);
         el('path', { d: area(s), fill: rango.linea ? 'none' : color, 'fill-opacity': 0.65, stroke: color, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
 
-        if (rango.media && !uvModo) el('path', { d: tramosDe(s.media).map(bs => 'M' + bs.map(b => X(b) + ',' + yv(s.media[b]).toFixed(1)).join('L')).join(''),
-          fill: 'none', stroke: COLOR_MEDIA, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        lineaMedia(s, COLOR_MEDIA, 1.5);
 
         svg.appendChild(nombre);   // el título, por encima de lo que se sale del gráfico
         // valor de la línea, adentro a la izquierda: sobre la línea, o debajo si arriba no entra
@@ -536,14 +530,17 @@
       const ini = t0 + b * vista.paso;
       const rangoHora = `${fmtHora.format(ini * 1000)}–${fmtHora.format((ini + vista.paso) * 1000)}`;
       nodo('div', { className: 'h', textContent: c ? fmtHoraSeg.format(c.t[j] * 1000) : vistaHoras <= 24.5 ? rangoHora : `${fmtFecha.format(ini * 1000)} ${rangoHora}` }, tip);
-      // solo la estación bajo el mouse, con un valor: el más alto del intervalo; donde hoy todavía no hay dato, el de ayer
+      // solo la estación bajo el mouse: la media del intervalo, sin unidad (en 2 h, la medición) y, en Hoy, la de ayer: "300 - ayer 150"
       const s = series[fila], uvModo = modo === 'uv';
-      const z = s.max[b] == null && s.ayer && s.ayer.max[b] != null ? s.ayer : s;
-      const v = c ? (uvModo ? c.uv[j] : c.rad[j]) : uvModo ? z.uv[b] : z.max[b];
-      let txt = v == null ? '–' : uvModo ? `UV ${v.toFixed(0)}` : `${Math.round(v)} W/m²`;
-      if (v != null && z !== s) txt = 'ayer ' + txt;
-      if (rango.media && !uvModo && s.media[b] != null) txt += ` · media ${Math.round(s.media[b])}`;
-      if (!uvModo && s.dias && s.dias.has(diaLocal(ini))) txt += ` · ${s.dias.get(diaLocal(ini)).toFixed(1)} kWh/m²`;
+      let txt;
+      if (uvModo) {
+        const z = s.max[b] == null && s.ayer && s.ayer.max[b] != null ? s.ayer : s;
+        const v = c ? c.uv[j] : z.uv[b];
+        txt = v == null ? '–' : `${z !== s ? 'ayer ' : ''}UV ${v.toFixed(0)}`;
+      } else {
+        const v = c ? c.rad[j] : s.media[b], a = s.ayer ? s.ayer.media[b] : null;
+        txt = [v == null ? null : Math.round(v), a == null ? null : `ayer ${Math.round(a)}`].filter(x => x != null).join(' - ') || '–';
+      }
       nodo('b', { textContent: txt }, nodo('div', { className: 'v' }, tip));
       tip.style.display = 'block';
       const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
