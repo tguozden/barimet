@@ -27,9 +27,9 @@
       --text-primary: #1a1a18;
       --text-secondary: #666666;
       --foco: #257de0;
-      --temp: #d64933;
+      --temp: #1f5fbf;
       --rocio: #2f9e44;
-      --adiabatica: #f2d6aa;
+      --adiabatica: #e9b968;
       --antes: #a8a8a8;
       max-width: 1050px; margin: 0 auto;
     }
@@ -78,7 +78,7 @@
       <div class="leyenda">
         <span><i style="background: var(--temp)"></i>temperatura</span>
         <span><i style="background: var(--rocio); border-radius: 0"></i>punto de rocío</span>
-        <span><i style="background: var(--antes)"></i>hace 4 h</span>
+        <span><i style="background: var(--antes)"></i>hace 1 h</span>
         <span><i class="adiab"></i>adiabática seca (9.8 °C/km)</span>
       </div>
     </div>
@@ -98,13 +98,14 @@
     // Piltri está en El Bolsón, otro valle
     const EXCLUIDAS = ['piltri'];
     // De los grupos de estaciones a la misma altura (Varadero, Moreno y ckite a 780 m; Belgrano, Melipal y Fortín a 860–880 m)
-    // solo Varadero y Melipal llevan barba en la columna; las otras se grafican como puntos, algo transparentes
+    // solo Varadero y Melipal llevan barba en la columna; las otras se grafican solo como puntos
     const SIN_BARBA = ['moreno', 'ckite', 'fortín', 'belgrano'];
-    const ALFA_EXTRA = 0.8;
-    // estaciones cuyos puntos se unen en un perfil (una de cada altura), de abajo hacia arriba
+    // una estación de cada altura, de abajo hacia arriba: llevan línea de grilla y el valor de hace un rato
     const PERFIL = ['varadero', 'melipal', 'otto', 'frey', 'lynch'];
+    // las que se unen con líneas, con símbolos llenos; las demás (más bajas) van sin unir y con símbolos huecos
+    const UNIDAS = ['melipal', 'otto', 'frey', 'lynch'];
     // T y Td de hace un rato (solo las de PERFIL): marca gris con una flecha hacia el valor actual
-    const ANTES_H = 4;
+    const ANTES_H = 1;
     const ANTES_MEDIO = 2 * 60;         // promedio de ± 2 min
     const RADIO_ANTES = 4;
     const ADIABATICA = 9.8;             // °C por km
@@ -121,6 +122,7 @@
     }
     // marca de un valor: círculo para T, cuadrado de la misma área para Td
     const RADIO = 6;                    // el último dato
+    const BORDE_HUECO = 2.8;            // grosor del borde de los símbolos huecos
     function marca(padre, k, cx, cy, r, attrs) {
       if (k === 'temp_c') return el('circle', { cx, cy, r, ...attrs }, padre);
       const l = r * Math.sqrt(Math.PI);
@@ -262,16 +264,15 @@
       }
       el('text', { x: m.izq + W, y: m.arr + H + 18, 'text-anchor': 'start', dx: 14, class: 'tick' }, svg).textContent = '°C';
 
-      // una adiabática seca (T baja 9.8 °C por km) que pasa por la T de Varadero; si no tiene datos, por la de la
-      // estación más baja de PERFIL
+      // una adiabática seca (T baja 9.8 °C por km) que arranca en la T de Melipal y va hacia arriba; si no tiene
+      // datos, en la de la estación más baja de UNIDAS
       const clip = el('clipPath', { id: 'area' }, el('defs', {}, svg));
       el('rect', { x: m.izq, y: m.arr, width: W, height: H }, clip);
       const ga = el('g', { 'clip-path': 'url(#area)', stroke: 'var(--adiabatica)', 'stroke-width': 4 }, svg);
-      const caida = ADIABATICA * (zhi - zlo) / 1000;
-      const base = perfil.find(e => e.nombre.toLowerCase() === 'varadero') || perfil[0];
+      const base = perfil.find(e => UNIDAS.includes(e.nombre.toLowerCase()));      // perfil va de abajo hacia arriba
       if (base) {
-        const c = base.temp_c + ADIABATICA * (base.altura - zlo) / 1000;      // su T llevada a zlo
-        el('line', { x1: x(c), y1: y(zlo), x2: x(c - caida), y2: y(zhi) }, ga);
+        const caida = ADIABATICA * (zhi - base.altura) / 1000;
+        el('line', { x1: x(base.temp_c), y1: y(base.altura), x2: x(base.temp_c - caida), y2: y(zhi) }, ga);
       }
 
       // valores anteriores y flecha hasta el borde del punto actual (si están muy cerca, sin flecha)
@@ -284,17 +285,20 @@
         puntos.push({ x: xa, y: yy, nombre: e.nombre, txt: `${k === 'rocio' ? 'Td' : 'T'} ${num(v)} °C hace ${ANTES_H} h`, antes: true });
       }
 
-      // perfiles: línea sutil que une las estaciones de PERFIL, ordenadas por altura
+      const unida = e => UNIDAS.includes(e.nombre.toLowerCase());
+      // perfiles: línea sutil que une las estaciones de UNIDAS, ordenadas por altura
       for (const [k, color] of [['temp_c', 'var(--temp)'], ['rocio', 'var(--rocio)']]) {
-        const d = perfil.filter(e => e[k] != null).map((e, i) => (i ? 'L' : 'M') + x(e[k]).toFixed(1) + ',' + y(e.altura).toFixed(1)).join('');
-        if (d) el('path', { d, fill: 'none', stroke: color, 'stroke-width': 3, 'stroke-opacity': 0.4, 'stroke-linejoin': 'round' }, svg);
+        const d = perfil.filter(e => unida(e) && e[k] != null).map((e, i) => (i ? 'L' : 'M') + x(e[k]).toFixed(1) + ',' + y(e.altura).toFixed(1)).join('');
+        if (d) el('path', { d, fill: 'none', stroke: color, 'stroke-width': 3, 'stroke-opacity': 0.55, 'stroke-linejoin': 'round' }, svg);
       }
       // cada estación: un punto de rocío y uno de temperatura
-      const extra = e => SIN_BARBA.includes(e.nombre.toLowerCase());
-      for (const e of [...vivas].sort((a, b) => extra(b) - extra(a))) {      // las extra primero: quedan debajo
-        const yy = y(e.altura), op = extra(e) ? ALFA_EXTRA : 1;
-        if (e.rocio != null) marca(svg, 'rocio', x(e.rocio), yy, RADIO, { fill: 'var(--rocio)', stroke: '#fff', 'stroke-width': 1.5, opacity: op });
-        marca(svg, 'temp_c', x(e.temp_c), yy, RADIO, { fill: 'var(--temp)', stroke: '#fff', 'stroke-width': 1.5, opacity: op });
+      const simbolo = (e, k, color) => unida(e)
+        ? marca(svg, k, x(e[k]), y(e.altura), RADIO, { fill: color, stroke: '#fff', 'stroke-width': 1.5 })
+        : marca(svg, k, x(e[k]), y(e.altura), RADIO - 1.5, { fill: 'none', stroke: color, 'stroke-width': BORDE_HUECO });
+      for (const e of [...vivas].sort((a, b) => unida(a) - unida(b))) {      // las huecas primero: quedan debajo
+        const yy = y(e.altura);
+        if (e.rocio != null) simbolo(e, 'rocio', 'var(--rocio)');
+        simbolo(e, 'temp_c', 'var(--temp)');
         if (e.rocio != null) puntos.push({ x: x(e.rocio), y: yy, nombre: e.nombre, txt: `Td ${num(e.rocio)} °C` });
         puntos.push({ x: x(e.temp_c), y: yy, nombre: e.nombre, txt: `T ${num(e.temp_c)} °C` });
       }
@@ -344,7 +348,7 @@
       const caja = $('svg').getBoundingClientRect(), px = ev.clientX - caja.left, py = ev.clientY - caja.top;
       const radio = ev.pointerType === 'touch' ? 30 : 16;
       let mejor = null, dmin = radio * radio;
-      // los valores de hace 4 h cuentan como 8 px más lejos: si están pegados al actual, gana el actual
+      // los valores anteriores cuentan como 8 px más lejos: si están pegados al actual, gana el actual
       for (const p of puntos) { const d = (Math.hypot(p.x - px, p.y - py) + (p.antes ? 8 : 0)) ** 2; if (d <= dmin) { dmin = d; mejor = p; } }
       if (!mejor) return ocultar();
       anillo.setAttribute('cx', mejor.x); anillo.setAttribute('cy', mejor.y); anillo.setAttribute('visibility', 'visible');

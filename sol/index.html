@@ -145,7 +145,6 @@
       return { t0, t1, paso, horas: (t1 - t0) / 3600, pedir: (ahora - t0) / 3600 + 0.1 };
     }
     const NS = 'http://www.w3.org/2000/svg';
-    const PRIMERA = 'moreno';
     const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
     const COLOR = '#f2a600';            // área de radiación y aguja
     // energía que llena la aguja en cada período, kWh/m²: ~8 por día en un día despejado de verano
@@ -235,13 +234,15 @@
 
     async function cargarEstaciones() {
       let nombres = [];
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
         const lista = await r.json();
-        nombres = lista.filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+        nombres = lista.filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
         for (const e of lista) ultimos[normalizar(e.nombre)] = e;
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
       estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));

@@ -75,8 +75,6 @@
     .tooltip td:first-child { padding-left: 0; text-align: left; color: var(--text-secondary); }
     .tooltip td:first-child i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
     .tooltip td b { font-weight: 600; }
-    .tooltip .flecha { font-size: 16px; }
-    .tooltip td:nth-child(2) { text-align: center; }
 
     .nota { font-size: 12px; color: var(--text-secondary); text-align: center; margin-top: 6px; }
     .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
@@ -164,12 +162,15 @@
       const t1 = g ? Math.ceil((ahora + OFFSET) / g) * g - OFFSET : ahora;
       return { t0: t1 - rango.horas * 3600, t1 };
     }
+    const VIEJO_MS = 30 * 60000;        // sin datos en media hora: en las filas de arriba va – en lugar de los valores
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
+    const CORTE_DIR = 135;              // grados donde se corta el eje periódico de la dirección
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
-    // Paleta categórica validada, en orden fijo: el color sigue a la estación, no a la selección
+    // Paleta categórica validada, en orden fijo (ver repartirColores)
     const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#8a5a2b', '#00a5c8'];
-    const PRIMERA = 'moreno';           // va primera (azul) y es la tildada por defecto, salvo en los períodos con `estaciones`
+    const SIN_COLOR = '#c4c2ba';        // estación sin tildar
+    const PRIMERA = 'moreno';           // la tildada por defecto, salvo en los períodos con `estaciones`
     const porDefecto = () => {
       const claves = (rango.estaciones || []).filter(c => estaciones.some(e => e.clave === c));
       return claves.length ? claves : [PRIMERA];
@@ -250,7 +251,7 @@
         b.addEventListener('click', () => {
           const eraPorDefecto = esPorDefecto();      // una selección hecha a mano se mantiene al cambiar de período
           rango = r;
-          if (eraPorDefecto) { elegidas = new Set(porDefecto()); marcarEstaciones(); }
+          if (eraPorDefecto) { elegidas = new Set(porDefecto()); marcarEstaciones(); repartirColores(); }
           marcarRango(); escribirURL(); idx = null; cargar(false);
         });
       }
@@ -265,14 +266,25 @@
       for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
     }
 
+    // los colores se reparten en el orden de la paleta a medida que se tildan estaciones: cada una toma el primero libre,
+    // lo conserva mientras esté tildada y lo devuelve al destildarla (sin tildar: gris)
+    function repartirColores() {
+      for (const e of estaciones) if (!elegidas.has(e.clave)) e.color = null;
+      const sel = estaciones.filter(e => elegidas.has(e.clave));
+      for (const e of sel) if (!e.color) e.color = COLORES.find(c => !sel.some(o => o.color === c)) || COLORES[sel.indexOf(e) % COLORES.length];
+      for (const e of estaciones) e.lab.style.setProperty('--c', e.color || SIN_COLOR);
+    }
+
     async function cargarEstaciones() {
       let nombres = [];
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
-        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
-      estaciones = nombres.map((nombre, i) => ({ nombre, clave: normalizar(nombre), color: COLORES[i % COLORES.length] }));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre), color: null }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
       elegidas = new Set(pedidas.length ? pedidas : porDefecto());
@@ -280,16 +292,18 @@
       const fs = $('estaciones');
       for (const e of estaciones) {
         const lab = nodo('label', { className: 'chk' }, fs);
-        lab.style.setProperty('--c', e.color);
+        e.lab = lab;
         const inp = nodo('input', { type: 'checkbox', value: e.clave, checked: elegidas.has(e.clave) }, lab);
         nodo('i', {}, lab);
         lab.appendChild(document.createTextNode(e.nombre));
         inp.addEventListener('change', () => {
           if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          repartirColores();
           escribirURL();
           cargar(false);
         });
       }
+      repartirColores();
       armarRangos();
       escribirURL();
     }
@@ -334,7 +348,8 @@
       const sel = estaciones.filter(e => elegidas.has(e.clave) && ultimos[e.clave]);
       if (!sel.length) return;
       for (const e of sel) {
-        const w = ultimos[e.clave], g = w.viento_dir, t = new Date(w.timestamp).getTime() / 1000;
+        const ult = ultimos[e.clave], t = new Date(ult.timestamp).getTime() / 1000;
+        const w = Date.now() - t * 1000 < VIEJO_MS ? ult : { altura: ult.altura }, g = w.viento_dir;
         const nom = nodo('div', { className: 'nom' }, cont);
         nodo('i', {}, nom).style.background = e.color;
         nom.appendChild(document.createTextNode(e.nombre));
@@ -432,17 +447,16 @@
       const ymax = 1.05 * vmax;         // un poco más que el máximo, sin redondear a la grilla
       const x = t => m.izq + (t - t0) / (t1 - t0) * W;
       const y = v => m.arr + H - v / ymax * H;
-      // eje periódico, los grados crecen hacia arriba: de abajo a arriba S (180°), O, N, E, S (540°)
-      const yd = g => yd0 + H2 - ((g - 180) % 360 + 360) % 360 / 360 * H2;
+      // eje periódico, los grados crecen hacia arriba: de abajo a arriba 135° (CORTE_DIR), S, O, N, E, 495°
+      const yd = g => yd0 + H2 - ((g - CORTE_DIR) % 360 + 360) % 360 / 360 * H2;
       const tb = b => t0 + (b + 0.5) * paso;
       const ult = Math.min(nb - 1, Math.floor((Date.now() / 1000 - t0) / paso));      // intervalo en curso
       vista = { x, y, yd, t0, t1, m, W, H, paso, nb, tb, ult };
 
       const etiqX = m.izq + W + (ancho < 600 ? 5 : 8);   // etiquetas del eje y a la derecha
       for (const [py, ph] of [[m.arr, H], [yd0, H2]]) el('rect', { x: m.izq, y: py, width: W, height: ph, fill: 'var(--panel)' }, svg);
-      // etiquetas de arriba a abajo: S, E, N (medio), O, S
-      ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
-        const yy = yd0 + i / 4 * H2;
+      [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([c, g]) => {
+        const yy = yd(g);
         el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         el('text', { x: etiqX, y: yy + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = c;
       });
@@ -559,9 +573,7 @@
         nodo('i', {}, td0).style.background = s.color;
         td0.appendChild(document.createTextNode(s.nombre));
         const d = j == null ? null : s.dir[j];
-        const tdd = nodo('td', {}, tr);
-        if (d != null) nodo('span', { className: 'flecha', textContent: '↓' }, tdd).style.transform = `rotate(${d}deg)`;
-        else tdd.textContent = '–';
+        nodo('td', { textContent: d == null ? '–' : `${d}°` }, tr);
         if (!rango.soloMedio) nodo('b', { textContent: j == null ? '–' : num(s.racha[j]) }, nodo('td', {}, tr));
         nodo('b', { textContent: j == null ? '–' : num(s.medio[j]) }, nodo('td', {}, tr));
       });

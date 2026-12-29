@@ -120,9 +120,9 @@
       { k: '30d', nombre: '30 días',  horas: 30 * 24,  paso: 10800, txt: '3 h' },
     ];
     let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
+    const VIEJO_MS = 30 * 60000;        // sin datos en media hora: no se muestran la temperatura y la ráfaga
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
-    const PRIMERA = 'moreno';
     const SIN_LLUVIA_SENSOR = ['ckite'];   // no miden lluvia: no se ofrecen
     const NO_POR_DEFECTO = ['piltri'];   // se pueden tildar, pero no vienen tildadas
     const CAPACIDAD = { '8h': 20, '7d': 100, '30d': 200 };   // mm acumulados que llenan el vaso en cada período
@@ -214,13 +214,15 @@
 
     async function cargarEstaciones() {
       let nombres = [];
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
         const lista = await r.json();
-        nombres = lista.filter(e => e.registrada || e.altura != null).map(e => e.nombre).filter(n => !SIN_LLUVIA_SENSOR.includes(normalizar(n)));
+        nombres = lista.filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; }).filter(n => !SIN_LLUVIA_SENSOR.includes(normalizar(n)));
         for (const e of lista) ultimos[normalizar(e.nombre)] = e;
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
       estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
@@ -332,7 +334,7 @@
         const nombre = el('text', { x: m.izq, y: y0 + 13, class: 'nombre' }, svg);
         nombre.textContent = s.nombre;
         const u = ultimos[s.clave];
-        if (u) el('tspan', { class: 'sub', dx: 8 }, nombre).textContent =
+        if (u && Date.now() - new Date(u.timestamp) < VIEJO_MS) el('tspan', { class: 'sub', dx: 8 }, nombre).textContent =
           `${u.temp_c == null ? '–' : num(u.temp_c)} °C · ${u.viento_racha == null ? '–' : num(u.viento_racha)} km/h`;
 
         // vaso a la derecha: se llena en proporción a los mm acumulados en el período (CAPACIDAD = lleno)

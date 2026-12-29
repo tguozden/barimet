@@ -88,6 +88,7 @@
       <ul>
         <li><b>Cada rosa</b> resume 4 horas de viento medio, en promedios de 5 minutos. No muestra las ráfagas.</li>
         <li><b>Colores parecidos:</b> intensidad pareja. <b>Muchos colores:</b> la intensidad varió. Una franja fina más roja que el resto en la punta es una subida corta.</li>
+        <li><b>Círculo punteado:</b> faltan datos en el intervalo de 4 horas.</li>
       </ul>
     </div>
   </div>
@@ -99,13 +100,14 @@
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
     const HORAS = 48, BLOQUE = 4 * 3600, NB = HORAS * 3600 / BLOQUE;     // una rosa por bloque de 4 h (0-4, 4-8...)
     const PASO = 300;                   // intervalos que se piden a la API
+    const COMPLETO = 0.75;              // con menos de esta fracción de los datos del bloque, círculo punteado
+    const INFLAR = 1.1;                 // los pétalos se dibujan con el área agrandada (1.1 = 10 % más); pueden pasarse del círculo
     const SECTORES = 16;
     const CALMA = 1;                    // km/h: con menos viento medio, la dirección no cuenta
     const REFRESCO_MS = 300000;
     const MAX_COLUMNAS = 3;             // estaciones a la vez en celular
     const NS = 'http://www.w3.org/2000/svg';
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
-    const PRIMERA = 'moreno';
     const POR_DEFECTO = ['otto', 'varadero', 'moreno'];
     const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
     const unidad = UNIDADES[localStorage.getItem('unidad')] || UNIDADES.kmh;     // la elegida en /viento/
@@ -156,11 +158,13 @@
     }
     async function cargarEstaciones() {
       let nombres;
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
-        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
       estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
       const existe = c => estaciones.some(e => e.clave === c);
       const pedidas = (new URLSearchParams(location.search).get('estaciones') || '').split(',').map(normalizar).filter(existe);
@@ -218,18 +222,19 @@
     }
 
     // ---------- gráfico ----------
-    // el área del pétalo es proporcional al tiempo que el viento vino de ahí; si vino siempre del mismo sector, llega al
-    // círculo. En el bloque en curso, en proporción al tiempo transcurrido, y con el círculo punteado
+    // el área del pétalo es la fracción de los datos del bloque (c.n) en que el viento vino de ahí; si vino siempre del
+    // mismo sector, llega al círculo (y lo pasa un poco, por INFLAR). Si faltan datos (COMPLETO), también porque el bloque
+    // recién empieza, el círculo va punteado
     // cada pétalo va dividido por tramos de velocidad: el más suave en el centro
-    function rosa(padre, cx, cy, R, c, total) {
+    function rosa(padre, cx, cy, R, c) {
       if (!c.n) return;                 // sin datos: queda vacío
       const fondo = el('g', { fill: 'none', stroke: 'var(--grid)', 'stroke-width': 1 }, padre);
       const circulo = el('circle', { cx, cy, r: R }, fondo);
-      if (total < BLOQUE / PASO) { circulo.setAttribute('stroke', '#999'); circulo.setAttribute('stroke-dasharray', '3 3'); }
+      if (c.n < COMPLETO * BLOQUE / PASO) { circulo.setAttribute('stroke', '#999'); circulo.setAttribute('stroke-dasharray', '3 3'); }
       el('path', { d: `M${cx - R},${cy}h${2 * R}M${cx},${cy - R}v${2 * R}` }, fondo);
       const medio = Math.PI / SECTORES;
       const P = (a, r) => (cx + r * Math.sin(a)).toFixed(1) + ',' + (cy - r * Math.cos(a)).toFixed(1);
-      const radio = n => R * Math.sqrt(Math.min(1, n / total));
+      const radio = n => R * Math.sqrt(INFLAR * n / c.n);
       TRAMOS.forEach((color, j) => {
         const d = c.tramo.map((ns, k) => {
           if (!ns[j]) return '';
@@ -296,9 +301,7 @@
         }
         contar(datos[e.clave], t0).forEach((c, b) => {
           const cx = izq + ((col ? i : b) + 0.5) * lx, cy = ((col ? NB - 1 - b : i) + 0.5) * ly;
-          // intervalos de 5 min del bloque hasta la última carga (todos, si ya terminó)
-          const pasados = Math.ceil((datos[e.clave].cargado / 1000 - t0 - b * BLOQUE) / PASO);
-          rosa(svg, cx, cy, R, c, Math.max(1, Math.min(BLOQUE / PASO, pasados)));
+          rosa(svg, cx, cy, R, c);
           celdas.push({ e, c, t: t0 + b * BLOQUE, cx, cy });
         });
       });

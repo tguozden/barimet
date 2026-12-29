@@ -159,11 +159,13 @@
       const hoy = Math.floor((ahora + OFFSET) / 86400) * 86400 - OFFSET;      // medianoche local
       return { t0: hoy - 29 * 86400, t1: hoy + 86400 };
     }
+    const VIEJO_MS = 30 * 60000;        // sin datos en media hora: en las filas de arriba va – en lugar de los valores
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
-    // misma paleta y orden que la página de viento: cada estación tiene el mismo color en las dos
+    // la misma paleta que la página de viento
     const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#8a5a2b', '#00a5c8'];
-    const PRIMERA = 'moreno';           // va primera (azul) y es la tildada por defecto, salvo en los períodos con `estaciones`
+    const SIN_COLOR = '#c4c2ba';        // estación sin tildar
+    const PRIMERA = 'moreno';           // la tildada por defecto, salvo en los períodos con `estaciones`
     const porDefecto = () => {
       const claves = (rango.estaciones || []).filter(c => estaciones.some(e => e.clave === c));
       return claves.length ? claves : [PRIMERA];
@@ -246,7 +248,7 @@
         b.addEventListener('click', () => {
           const eraPorDefecto = esPorDefecto();      // una selección hecha a mano se mantiene al cambiar de período
           rango = r;
-          if (eraPorDefecto) { elegidas = new Set(porDefecto()); marcarEstaciones(); }
+          if (eraPorDefecto) { elegidas = new Set(porDefecto()); marcarEstaciones(); repartirColores(); }
           marcarRango(); escribirURL(); idx = null; cargar(false);
         });
       }
@@ -259,14 +261,25 @@
       for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
     }
 
+    // los colores se reparten en el orden de la paleta a medida que se tildan estaciones: cada una toma el primero libre,
+    // lo conserva mientras esté tildada y lo devuelve al destildarla (sin tildar: gris)
+    function repartirColores() {
+      for (const e of estaciones) if (!elegidas.has(e.clave)) e.color = null;
+      const sel = estaciones.filter(e => elegidas.has(e.clave));
+      for (const e of sel) if (!e.color) e.color = COLORES.find(c => !sel.some(o => o.color === c)) || COLORES[sel.indexOf(e) % COLORES.length];
+      for (const e of estaciones) e.lab.style.setProperty('--c', e.color || SIN_COLOR);
+    }
+
     async function cargarEstaciones() {
       let nombres = [];
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
-        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
-      estaciones = nombres.map((nombre, i) => ({ nombre, clave: normalizar(nombre), color: COLORES[i % COLORES.length] }));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre), color: null }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
       elegidas = new Set(pedidas.length ? pedidas : porDefecto());
@@ -274,16 +287,18 @@
       const fs = $('estaciones');
       for (const e of estaciones) {
         const lab = nodo('label', { className: 'chk' }, fs);
-        lab.style.setProperty('--c', e.color);
+        e.lab = lab;
         const inp = nodo('input', { type: 'checkbox', value: e.clave, checked: elegidas.has(e.clave) }, lab);
         nodo('i', {}, lab);
         lab.appendChild(document.createTextNode(e.nombre));
         inp.addEventListener('change', () => {
           if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
+          repartirColores();
           escribirURL();
           cargar(false);
         });
       }
+      repartirColores();
       armarRangos();
       escribirURL();
     }
@@ -334,7 +349,8 @@
         if (v != null) nodo('small', { textContent: ` ${unidad}` }, div);
       };
       for (const e of sel) {
-        const w = ultimos[e.clave], g = w.viento_dir, t = new Date(w.timestamp).getTime() / 1000;
+        const ult = ultimos[e.clave], t = new Date(ult.timestamp).getTime() / 1000;
+        const w = Date.now() - t * 1000 < VIEJO_MS ? ult : { altura: ult.altura }, g = w.viento_dir;
         const nom = nodo('div', { className: 'nom' }, cont);
         nodo('i', {}, nom).style.background = e.color;
         nom.appendChild(document.createTextNode(e.nombre));

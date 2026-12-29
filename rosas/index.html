@@ -122,13 +122,14 @@
   <script>
     const ZONA = 'America/Argentina/Buenos_Aires';
     const HORAS = 2;
+    const VIEJO_MS = 30 * 60000;        // sin datos en media hora: no se muestra la temperatura
     const REFRESCO_MS = 60000;
     const RECIENTES_S = 5 * 60;         // últimos 5 minutos: en rojo
     const K_ALPHA = 5;                  // desvanecido: opacidad = exp(K * (fracción de tiempo - 1))
     const NS = 'http://www.w3.org/2000/svg';
-    const PRIMERA = 'moreno';           // va primera en la lista
     const POR_DEFECTO = ['moreno', 'belgrano'];   // estación de cada panel
     const ancha = matchMedia('(min-width: 900px)');   // con lugar para las dos rosas (igual que en el CSS)
+    const CORTE_DIR = 135;              // grados donde se corta el eje periódico de la dirección (igual que en /viento/)
     const PUNTOS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
     const UNIDADES = { kmh: { nombre: 'km/h', f: 1 }, kt: { nombre: 'nudos', f: 1 / 1.852 } };
@@ -225,11 +226,13 @@
 
     async function cargarEstaciones() {
       let nombres = [];
+      const alturas = {};
       try {
         const r = await fetch('/api/estaciones');
-        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => e.nombre);
+        nombres = (await r.json()).filter(e => e.registrada || e.altura != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
       } catch (e) { nombres = ['Moreno']; }
-      nombres.sort((a, b) => (normalizar(b) === PRIMERA) - (normalizar(a) === PRIMERA));
+      // de la más alta a la más baja; sin altura, al final
+      nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
       estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre) }));
       const existe = c => estaciones.some(e => e.clave === c);
       const pedidas = leerURL().filter(existe);
@@ -282,7 +285,7 @@
         try {
           // la temperatura sale del último dato de /api/estaciones; si falla, la rosa se muestra igual
           const ultimo = fetch('/api/estaciones').then(r => r.ok ? r.json() : []).catch(() => [])
-            .then(l => (l.find(e => normalizar(e.nombre) === pedida) || {}).temp_c);
+            .then(l => (l.find(e => normalizar(e.nombre) === pedida && Date.now() - new Date(e.timestamp) < VIEJO_MS) || {}).temp_c);
           const r = await fetch(`/api/viento/${encodeURIComponent(pedida)}?horas=${HORAS}`);
           if (!r.ok) throw new Error(`error ${r.status}`);
           const d = await r.json();
@@ -410,13 +413,16 @@
           xr = t => izq + (t - tIni) / (tFin - tIni) * Wp;
           const yv = v => arribaRazon + Hv - v / ymax * Hv;
           const yd0 = arribaRazon + Hv + entre;
-          // los grados crecen hacia arriba: de abajo a arriba S, O, N, E, S
-          const yd = gr => yd0 + Hd - ((gr - 180) % 360 + 360) % 360 / 360 * Hd;
+          // los grados crecen hacia arriba: de abajo a arriba 135° (CORTE_DIR), S, O, N, E, 495°
+          const yd = gr => yd0 + Hd - ((gr - CORTE_DIR) % 360 + 360) % 360 / 360 * Hd;
           const tb = bb => tIni + (bb + 0.5) * pasoT;
           const etiq = der + 6;
-          ['S', 'E', 'N', 'O', 'S'].forEach((c, i) => {
-            const yy = yd0 + i / 4 * Hd;
-            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: i === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          // bordes de arriba y de abajo, y una línea por punto cardinal
+          for (const [yy, color] of [[yd0, 'var(--axis)'], [yd0 + Hd, 'var(--grid)']])
+            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: color, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+          [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([c, gr]) => {
+            const yy = yd(gr);
+            el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
             el('text', { x: etiq, y: yy + 4, class: 'tick' }, svg).textContent = c;
           });
           for (let v = 0; v <= ymax + 1e-9; v += pY) {
