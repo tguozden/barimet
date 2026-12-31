@@ -294,11 +294,13 @@
           // solo las mediciones con viento, ráfaga y dirección (con calma no hay dirección)
           const ok = d.t.map((_, i) => i).filter(i => d.medio[i] > 0 && d.racha[i] != null && d.dir[i] != null);
           datos = { altura: d.altura, temp, todo: { t: d.t, medio: d.medio, racha: d.racha, dir: d.dir }, t: ok.map(i => d.t[i]), medio: ok.map(i => d.medio[i]),
-                    racha: ok.map(i => d.racha[i]), dir: ok.map(i => d.dir[i]) };
+                    racha: ok.map(i => d.racha[i]), dir: ok.map(i => d.dir[i]),
+                    // sin razón ráfaga/medio, porque alguno de los dos es 0: van como puntos en el eje
+                    sinRazon: d.t.filter((_, i) => d.medio[i] != null && d.racha[i] != null && !(d.medio[i] > 0 && d.racha[i] > 0)) };
           $('error').hidden = true;
         } catch (e) {
           if (pedida !== elegida) return;
-          datos = datos || { t: [], medio: [], racha: [], dir: [] };
+          datos = datos || { t: [], medio: [], racha: [], dir: [], sinRazon: [] };
           $('error').hidden = false;
           $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
         }
@@ -378,7 +380,7 @@
         const [xu, yu] = pos(n - 1);
         el('circle', { cx: xu, cy: yu, r: 8, fill: 'var(--ultimo)', stroke: '#fff', 'stroke-width': 2 }, g);
 
-        const raz = datos.racha.map((v, i) => v / datos.medio[i]);
+        const raz = datos.racha.map((v, i) => v > 0 ? v / datos.medio[i] : null);
         // el selector del gráfico de abajo ocupa el lugar del rótulo (en % del SVG, que se escala al ancho)
         const sel = $('selAbajo');
         sel.hidden = false;
@@ -387,21 +389,30 @@
         let xr, tIni = t0, tFin = tN, yCruz1 = arribaRazon, yCruz2;
         if (abajo === 'razon') {
           // razón ráfaga / medio en el tiempo, con grilla cada 0.5
-          const lo = Math.floor(Math.min(...raz) * 2) / 2;
-          const hi = Math.max(lo + 0.5, Math.ceil(Math.max(...raz) * 2) / 2);
-          xr = t => izq + (t - t0) / span * (der - izq);
+          const rs = raz.filter(v => v != null), calmas = datos.sinRazon;
+          const lo = rs.length ? Math.floor(Math.min(...rs) * 2) / 2 : 1;
+          const hi = Math.max(lo + 0.5, Math.ceil(Math.max(lo, ...rs) * 2) / 2);
+          // el eje incluye las calmas del comienzo y del final
+          tIni = Math.min(t0, ...calmas); tFin = Math.max(tN, ...calmas, tIni + 60);
+          xr = t => izq + (t - tIni) / (tFin - tIni) * (der - izq);
           const yr = v => arribaRazon + Hr - (v - lo) / (hi - lo) * Hr;
           for (let v = lo; v <= hi + 1e-9; v += 0.5) {
             const yy = Math.round(yr(v)) + 0.5;
             el('line', { x1: izq, x2: der, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
             if (v === lo || v + 0.5 > hi + 1e-9) el('text', { x: izq - 6, y: yr(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = String(v);
           }
-          el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(t0 * 1000)} – ${fmtHora.format(tN * 1000)}`;
-          // la línea se corta donde faltan datos (más de 3 veces el paso habitual, mínimo 2 min), como en /
+          el('text', { x: der, y: arribaRazon - 8, 'text-anchor': 'end', class: 'tick' }, svg).textContent = `${fmtHora.format(tIni * 1000)} – ${fmtHora.format(tFin * 1000)}`;
+          // la línea se corta donde faltan datos (más de 3 veces el paso habitual, mínimo 2 min), como en /, y donde ráfaga o medio son 0
           const difs = datos.t.slice(1).map((t, i) => t - datos.t[i]).sort((p, q) => p - q);
           const hueco = Math.max(3 * (difs[Math.floor(difs.length / 2)] || 60), 120);
-          el('path', { d: raz.map((v, i) => (i && datos.t[i] - datos.t[i - 1] <= hueco ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1)).join(''),
-                       fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
+          el('path', { d: raz.map((v, i) => {
+                         if (v == null) return '';
+                         const a = datos.t[i - 1], sigue = i && raz[i - 1] != null && datos.t[i] - a <= hueco && !calmas.some(t => t > a && t < datos.t[i]);
+                         return (sigue ? 'L' : 'M') + xr(datos.t[i]).toFixed(1) + ',' + yr(v).toFixed(1) + (sigue ? '' : 'h0');     // h0: una medición aislada se ve como un punto
+                       }).join(''),
+                       fill: 'none', stroke: 'var(--pasado)', 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+          const gc = el('g', { fill: 'var(--pasado)' }, svg);
+          for (const t of calmas) el('circle', { cx: xr(t).toFixed(1), cy: arribaRazon + Hr, r: 2 }, gc);
           yCruz2 = arribaRazon + Hr;
         } else {
           // igual que en /: viento medio y ráfaga (área) arriba, dirección (puntos) abajo, las últimas 2 horas
@@ -476,7 +487,7 @@
         nodo('div', { className: 'h', textContent: fmtHoraSeg.format(datos.t[i] * 1000) }, tip);
         const tabla = nodo('table', {}, tip);
         for (const [nom, v] of [['ráfaga', `${num(racha[i])} ${u}`], ['medio', `${num(medio[i])} ${u}`],
-                                ['dirección', `${cardinal(datos.dir[i])} ${Math.round(datos.dir[i])}°`], ['ráfaga / medio', raz[i].toFixed(2)]]) {
+                                ['dirección', `${cardinal(datos.dir[i])} ${Math.round(datos.dir[i])}°`], ['ráfaga / medio', raz[i] == null ? '–' : raz[i].toFixed(2)]]) {
           const tr = nodo('tr', {}, tabla);
           nodo('td', { textContent: nom }, tr);
           nodo('b', { textContent: v }, nodo('td', {}, tr));

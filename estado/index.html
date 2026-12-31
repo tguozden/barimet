@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Estado — BariMet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a18; padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+    a { color: #3b6ea5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .header { padding: 1.5rem 0 1rem; border-bottom: 1px solid #e0dfd8; margin-bottom: 1.25rem; }
+    .header h1 { font-size: 22px; font-weight: 500; }
+
+    .viz-root {
+      --surface-1: #ffffff;
+      --border: #e0dfd8;
+      --panel: #ebebeb;          /* gráficos: fondo gris y líneas blancas, como ggplot2 / seaborn darkgrid */
+      --linea: #ffffff;
+      --grid: #ecebe6;           /* parte vacía de la aguja y de la pila */
+      --axis: #c9c7bf;
+      --text-primary: #1a1a18;
+      --text-secondary: #666666;
+      --foco: #257de0;
+      max-width: 1050px; margin: 0 auto;
+    }
+
+    /* estaciones: los checkboxes son también la leyenda de colores */
+    .controles { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 16px; margin-bottom: 12px; }
+    .estaciones { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
+    .estaciones legend { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; width: 100%; }
+    .chk { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 14px; cursor: pointer; user-select: none; }
+    .chk input { accent-color: #257de0; width: 15px; height: 15px; margin: 0; cursor: pointer; }
+        .chk:has(input:not(:checked)) { color: var(--text-secondary); }
+        .chk:has(input:focus-visible) { outline: 2px solid var(--foco); outline-offset: 2px; }
+
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; }
+
+    #grafico { position: relative; transition: opacity .2s; }
+    #grafico.cargando { opacity: .5; }
+    #grafico svg#svg { display: block; width: 100%; outline: none; touch-action: pan-y; }
+    #grafico svg#svg:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+    .tick { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .nombre { font-size: 14px; font-weight: 500; fill: var(--text-primary); }
+    .sub { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .vacio { font-size: 14px; fill: var(--text-secondary); }
+
+    .rangos { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); overflow: hidden; font-size: 14px; }
+    .rangos button { font: inherit; color: var(--text-secondary); background: none; border: 0; padding: 5px 14px; cursor: pointer; }
+    @media (max-width: 600px) { .rangos button { padding: 5px 11px; white-space: nowrap; } }
+    .rangos button:hover { background: #f0efea; }
+    .rangos button[aria-checked="true"] { background: var(--text-primary); color: #fff; }
+    .rangos button:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
+
+    .tooltip { position: absolute; top: 0; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 5px 9px; font-size: 12px; display: none; }
+    .tooltip .v { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tooltip .h { color: var(--text-secondary); margin-bottom: 2px; text-align: center; white-space: nowrap; }
+
+    .error { color: #b3261e; font-size: 14px; margin-top: 8px; }
+    .footer { text-align: center; font-size: 12px; color: #b4b2a9; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e0dfd8; }
+    .footer a { color: #b4b2a9; }
+    @media (max-width: 600px) { body { padding: 1rem; } .card { padding: 10px 8px 6px; } }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px; }
+    .nav { display: inline-flex; border: 1px solid #e0dfd8; border-radius: 999px; background: #fff; overflow: hidden; font-size: 14px; }
+    .nav a { padding: 5px 14px; color: #666666; }
+    .nav a:hover { text-decoration: none; background: #f0efea; }
+    .nav a[aria-current] { background: #1a1a18; color: #fff; }
+    .nav a:focus-visible { outline: 2px solid #257de0; outline-offset: -2px; }
+    @media (max-width: 600px) { .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: #e0dfd8; border-radius: 14px; } .nav a { background: #fff; text-align: center; padding: 6px 4px; font-size: 13px; white-space: nowrap; } }
+    /* logo: en compu a la izquierda del título; en celular a la derecha, en el mismo renglón */
+    .marca { display: flex; align-items: center; gap: 14px; }
+    .marca .unrn { display: block; line-height: 0; }
+    .marca .unrn img { height: 26px; width: auto; }
+    @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
+    /* valores de ahora */
+    .ahora { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 14px; color: var(--text-secondary); margin-bottom: 10px; }
+    .ahora b { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+    .ahora .s { display: inline-flex; align-items: center; gap: 6px; }
+    .ahora .s i { width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
+    .ahora .s.off { color: #b3261e; font-weight: 600; }
+    .ahora .s.off i { background: #d63c3c; }
+    .tooltip div { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="marca">
+      <a class="unrn" href="https://www.unrn.edu.ar" target="_blank" rel="noopener"><img src="/unrn.png" alt="Universidad Nacional de Río Negro" width="40" height="26"></a>
+      <h1>Estado</h1>
+    </div>
+    <nav class="nav" aria-label="Secciones"><a href="/ahora/">Ahora</a><a href="/viento/">Viento</a><a href="/temp/">Temp</a><a href="/lluvia/">Lluvia</a><a href="/sol/">Sol</a><a href="/rosas/">Rosas</a><a href="/rosas2/">Rosas 2</a><a href="/sondeo/">Sondeo</a><a href="/presion/">Presión</a><a href="/">Mapa</a></nav>
+  </div>
+
+  <div class="viz-root">
+    <div class="controles">
+      <div class="ahora" id="servicios"></div>
+      <div class="rangos" id="rangos" role="radiogroup" aria-label="Período"></div>
+    </div>
+
+    <div class="card">
+      <div class="ahora" id="ahora"></div>
+      <div id="grafico">
+        <svg id="svg" tabindex="0" role="img" aria-label="Uso del sitio y estado del servidor, por hora"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </div>
+
+  <script>
+    // Los datos los escribe estado/estado.py cada 5 minutos en datos.json: un valor por hora, los últimos 30 días.
+    const ZONA = 'America/Argentina/Buenos_Aires';
+    const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
+    const NS = 'http://www.w3.org/2000/svg';
+    const REFRESCO_MS = 60000;
+    // junta: cuántas horas van en cada intervalo
+    const RANGOS = [
+      { k: '48h', nombre: '48 h',     horas: 48,      junta: 1 },
+      { k: '7d',  nombre: '1 semana', horas: 7 * 24,  junta: 1 },
+      { k: '30d', nombre: '30 días',  horas: 30 * 24, junta: 3 },
+    ];
+    let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
+    // barras: pedidos por hora; líneas: [serie, color, nombre en el tooltip]
+    const PANELES = [
+      { titulo: 'páginas por hora', alto: 80, barras: 'pagina', color: '#257de0' },
+      { titulo: 'API, pedidos por hora', alto: 80, barras: 'api', color: '#00b894' },
+      { titulo: 'API, respuesta en ms', alto: 80, unidad: 'ms', lineas: [['api_p50', '#6a4ce2', 'típica'], ['api_p95', '#f47230', '95 %']] },
+      { titulo: 'servidor, %', alto: 80, unidad: '%', max: 100, lineas: [['carga', '#ec4647', 'procesador'], ['mem', '#008a17', 'memoria']] },
+    ];
+    // mensajes de la estación en el intervalo, como fracción de lo habitual en ella (la mediana del período)
+    const colorMsg = f => f === 0 ? '#d63c3c' : f < 0.5 ? '#f2a600' : f < 0.9 ? '#b9dcc3' : '#5fae78';
+    const ENTRE = 26, FRANJA = 14, FILA = 34;
+
+    const $ = id => document.getElementById(id);
+    const fmt = o => new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, hour12: false, ...o });
+    const fmtHora = fmt({ hour: '2-digit', minute: '2-digit' }), fmtDia = fmt({ weekday: 'short', day: 'numeric' });
+    const fmtDiaMes = fmt({ day: '2-digit', month: '2-digit' }), fmtFecha = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
+    const num = v => v == null ? '–' : v < 10 && v % 1 ? v.toFixed(1) : String(Math.round(v));
+    let datos = null, vista = null, idx = null, yMouse = 0;
+
+    function el(tag, attrs, padre) {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+    function nodo(tag, props, padre) {
+      const e = document.createElement(tag);
+      Object.assign(e, props);
+      if (padre) padre.appendChild(e);
+      return e;
+    }
+
+    for (const r of RANGOS) {
+      const b = nodo('button', { type: 'button', textContent: r.nombre }, $('rangos'));
+      b.setAttribute('role', 'radio');
+      b.addEventListener('click', () => { rango = r; idx = null; marcarRango(); history.replaceState(null, '', r === RANGOS[0] ? location.pathname : `?rango=${r.k}`); dibujar(); });
+    }
+    function marcarRango() { [...$('rangos').children].forEach((b, i) => b.setAttribute('aria-checked', RANGOS[i] === rango)); }
+    marcarRango();
+
+    async function cargar() {
+      try {
+        const r = await fetch('datos.json', { cache: 'no-store' });
+        if (!r.ok) throw new Error(`error ${r.status}`);
+        datos = await r.json();
+        $('error').hidden = true;
+      } catch (e) {
+        $('error').hidden = false;
+        $('error').textContent = `No se pudieron cargar los datos (${e.message})`;
+      }
+      if (datos) { mostrarAhora(); dibujar(); }
+    }
+
+    function mostrarAhora() {
+      const viejo = Date.now() / 1000 - datos.generado > 900;       // se escribe cada 5 min
+      $('servicios').replaceChildren(...Object.entries(datos.servicios).map(([s, ok]) => {
+        const n = nodo('span', { className: 's' + (ok && !viejo ? '' : ' off') });
+        nodo('i', {}, n);
+        n.append(s);
+        return n;
+      }));
+      const a = datos.ahora, dias = (Date.now() / 1000 - a.arranque) / 86400;
+      $('ahora').replaceChildren(...[
+        ['procesador', num(a.carga), '%'], ['memoria', num(a.mem), '%'], ['disco', num(a.disco), `% (quedan ${num(a.disco_libre_gb)} GB)`],
+        ['base', a.base_gb.toFixed(2), 'GB'], ['encendido hace', num(dias), 'días'], ['datos de las', fmtHora.format(datos.generado * 1000), ''],
+      ].map(([n, v, u]) => {
+        const s = nodo('span', {});
+        s.append(`${n} `, nodo('b', { textContent: v }), ` ${u}`);
+        return s;
+      }));
+    }
+
+    // ---------- gráfico ----------
+    const pasoLindo = (max, n) => { const b = max / n, m = 10 ** Math.floor(Math.log10(b)); return [1, 2, 5, 10].map(k => k * m).find(p => p >= b); };
+    function dibujar() {
+      const svg = $('svg');
+      svg.replaceChildren();
+      $('tooltip').style.display = 'none';
+      const ancho = svg.clientWidth || 800, izq = 2, der = ancho < 600 ? 34 : 44, W = ancho - izq - der;
+      const J = rango.junta, total = datos.pagina.length;
+      // los intervalos terminan con la hora en curso; de a 3 h, alineados con la medianoche
+      const fin = datos.t0 + total * 3600, t1 = Math.ceil((fin + OFFSET) / (J * 3600)) * J * 3600 - OFFSET, t0 = t1 - rango.horas * 3600;
+      const nb = rango.horas / J, bw = W / nb, paso = J * 3600;
+      const x = t => izq + (t - t0) / (t1 - t0) * W;
+      // junta las horas de cada intervalo: promedio, o el máximo
+      const juntar = (serie, max) => Array.from({ length: nb }, (_, b) => {
+        const i0 = Math.round((t0 + b * paso - datos.t0) / 3600), v = [];
+        for (let i = i0; i < i0 + J; i++) if (serie[i] != null) v.push(serie[i]);
+        return !v.length ? null : max ? Math.max(...v) : v.reduce((a, c) => a + c, 0) / v.length;
+      });
+      const ticks = [], dias = rango.horas > 48;
+      const pT = (dias ? [86400, 2 * 86400, 5 * 86400, 7 * 86400] : [10800, 21600, 43200]).find(p => (t1 - t0) / p <= Math.max(3, W / (dias ? 60 : 70))) || 7 * 86400;
+      for (let t = Math.ceil((t0 + OFFSET) / pT) * pT - OFFSET; t <= t1; t += pT) ticks.push(t);
+
+      const ests = datos.estaciones;
+      const alto = PANELES.reduce((a, p) => a + p.alto + ENTRE, 0) + ests.length * FILA + 24;
+      svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
+      svg.setAttribute('height', alto);
+      const zonas = [];                 // [y de abajo, texto del tooltip para el intervalo b]
+      let y = 0;
+      for (const p of PANELES) {
+        el('text', { x: izq, y: y + 14, class: 'sub' }, svg).textContent = p.titulo;
+        y += 20;
+        const ls = (p.lineas || [[p.barras, p.color, '']]).map(([k, c, n]) => ({ v: juntar(datos[k], k === 'api_p95'), c, n }));
+        const vs = ls.flatMap(l => l.v).filter(v => v != null), top = p.max || 1.08 * Math.max(4, ...vs);
+        const yb = y + p.alto, yv = v => yb - v / top * p.alto;
+        el('rect', { x: izq, y, width: W, height: p.alto, fill: 'var(--panel)' }, svg);
+        for (const t of ticks) el('line', { x1: x(t), x2: x(t), y1: y, y2: yb, stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
+        const pY = pasoLindo(top, 3);
+        for (let v = 0; v <= top; v += pY) {
+          el('line', { x1: izq, x2: izq + W, y1: yv(v), y2: yv(v), stroke: 'var(--linea)', 'shape-rendering': 'crispEdges' }, svg);
+          el('text', { x: izq + W + 6, y: yv(v) + 4, class: 'tick' }, svg).textContent = v;
+        }
+        if (!vs.length) el('text', { x: izq + W / 2, y: y + p.alto / 2 + 5, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = 'sin datos todavía';
+        for (const l of ls) {
+          // la hora en curso va más clara: todavía no terminó
+          if (p.barras) l.v.forEach((v, b) => { if (v) el('rect', { x: izq + b * bw, y: yv(v), width: Math.max(bw - (bw > 4 ? 1 : 0), 0.8), height: yb - yv(v), fill: l.c, 'fill-opacity': b === nb - 1 ? 0.45 : 1 }, svg); });
+          else el('path', { d: l.v.map((v, b) => v == null ? '' : `${b && l.v[b - 1] != null ? 'L' : 'M'}${(izq + (b + 0.5) * bw).toFixed(1)},${yv(v).toFixed(1)}h0`).join(''),
+                            fill: 'none', stroke: l.c, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+        }
+        y = yb + ENTRE - 20;
+        zonas.push([y, b => p.barras ? [`${num(ls[0].v[b])} por hora`] : ls.map(l => `${l.n} ${num(l.v[b])} ${p.unidad}`)]);
+      }
+      for (const e of ests) {
+        // sin mensajes en una hora es 0, salvo antes de que la estación empezara
+        const primero = e.n.findIndex(v => v != null), llena = e.n.map((v, i) => v == null && primero >= 0 && i > primero ? 0 : v);
+        const v = juntar(llena), orden = v.slice(0, -1).filter(n => n).sort((a, b) => a - b), med = orden[Math.floor(orden.length / 2)] || 1;
+        const enCurso = Math.max(0.05, Math.min(1, (datos.generado - (fin - 3600)) / 3600));
+        el('text', { x: izq, y: y + 14, class: 'sub' }, svg).textContent = e.nombre;
+        el('text', { x: izq + W, y: y + 14, 'text-anchor': 'end', class: 'sub' }, svg).textContent = orden.length ? `habitual ${num(med)} por hora` : '';
+        el('rect', { x: izq, y: y + 18, width: W, height: FRANJA, fill: 'var(--panel)' }, svg);
+        v.forEach((n, b) => {
+          if (n == null || (b === nb - 1 && J > 1)) return;
+          el('rect', { x: (izq + b * bw).toFixed(2), y: y + 18, width: (bw + 0.3).toFixed(2), height: FRANJA, fill: colorMsg(n / med / (b === nb - 1 ? enCurso : 1)) }, svg);
+        });
+        y += FILA;
+        zonas.push([y, b => [`${e.nombre}: ${num(v[b])} mensajes por hora`]]);
+      }
+      for (const t of ticks) {
+        const f = !dias && (t + OFFSET) % 86400 ? fmtHora : rango.k === '30d' ? fmtDiaMes : fmtDia;
+        el('text', { x: Math.min(Math.max(x(t), 18), ancho - 18), y: y + 14, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = f.format(t * 1000);
+      }
+      const cruz = el('line', { y1: 20, y2: y, stroke: 'var(--text-secondary)', 'shape-rendering': 'crispEdges', visibility: 'hidden' }, svg);
+      vista = { izq, W, bw, nb, t0, paso, zonas, cruz };
+      if (idx != null) marcar(idx);
+    }
+
+    function marcar(b) {
+      idx = b;
+      const v = vista, px = v.izq + (b + 0.5) * v.bw, t = v.t0 + b * v.paso;
+      v.cruz.setAttribute('visibility', 'visible');
+      v.cruz.setAttribute('x1', px); v.cruz.setAttribute('x2', px);
+      const z = v.zonas.find(([y]) => yMouse < y) || v.zonas[v.zonas.length - 1], tip = $('tooltip');
+      tip.replaceChildren(nodo('div', { className: 'h', textContent: `${fmtFecha.format(t * 1000)} ${fmtHora.format(t * 1000)}–${fmtHora.format((t + v.paso) * 1000)}` }),
+                          ...z[1](b).map(s => nodo('div', { textContent: s })));
+      tip.style.display = 'block';
+      const caja = $('grafico').clientWidth, tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, px + 14 + tw > caja ? px - 14 - tw : px + 14) + 'px';
+      tip.style.top = Math.max(0, yMouse - tip.offsetHeight - 14) + 'px';
+    }
+    function ocultar() {
+      idx = null;
+      if (vista) vista.cruz.setAttribute('visibility', 'hidden');
+      $('tooltip').style.display = 'none';
+    }
+    const alMover = e => {
+      if (!vista) return;
+      const r = $('svg').getBoundingClientRect(), b = Math.floor((e.clientX - r.left - vista.izq) / vista.bw);
+      if (b < 0 || b >= vista.nb) return ocultar();
+      yMouse = e.clientY - r.top;
+      marcar(b);
+    };
+    $('svg').addEventListener('pointermove', alMover);
+    $('svg').addEventListener('pointerdown', alMover);
+    $('svg').addEventListener('pointerleave', ocultar);
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (datos) dibujar(); }, 150); });
+    cargar();
+    setInterval(() => { if (!document.hidden) cargar(); }, REFRESCO_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+  </script>
+
+</body>
+</html>
