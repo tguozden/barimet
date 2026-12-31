@@ -97,6 +97,7 @@
     .marca .unrn img { height: 26px; width: auto; }
     @media (max-width: 600px) { .marca { flex: 1 0 100%; justify-content: space-between; } .marca .unrn { order: 1; } }
   </style>
+  <script src="/comun.js?v=4"></script>
 </head>
 <body>
 
@@ -130,17 +131,19 @@
   <script>
     const ZONA = 'America/Argentina/Buenos_Aires';
     const OFFSET = -3 * 3600;           // Argentina, sin horario de verano
-    // períodos: 8 h con cada medición; los largos, con el promedio de cada intervalo de `paso` segundos (lo calcula la API)
+    // períodos, con el promedio de cada intervalo de `paso` segundos (lo calcula la API)
     const RANGOS = [
-      { k: '8h',  nombre: '8 h',      horas: 8,       paso: 0,    refresco: 60000 },
       { k: '7d',  nombre: '1 semana', horas: 7 * 24,  paso: 1800, refresco: 600000 },
       { k: '30d', nombre: '30 días',  horas: 30 * 24, paso: 3600, refresco: 600000 },
     ];
     let rango = RANGOS.find(r => r.k === new URLSearchParams(location.search).get('rango')) || RANGOS[0];
+    // hasta el final del intervalo en curso: la API le pone la hora de su mitad, que puede ser posterior a ahora
+    function ventana() {
+      const t1 = Math.ceil(Date.now() / 1000 / rango.paso) * rango.paso;
+      return ventanaAbajo(rango.paso) || { t0: t1 - rango.horas * 3600, t1 };
+    }
     const REFRESCO_MS = 60000;
     const NS = 'http://www.w3.org/2000/svg';
-    // la misma paleta que la página de viento
-    const COLORES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#8a5a2b', '#00a5c8'];
     const SIN_COLOR = '#c4c2ba';        // estación sin tildar
     const POR_DEFECTO = ['moreno', 'belgrano', 'lynch', 'fortin'];   // tildadas si la URL no dice otra cosa
     const SERIES = [{ k: 'mar', nombre: 'presión a nivel del mar' }];
@@ -200,7 +203,8 @@
     }
     function escribirURL() {
       const claves = estaciones.filter(e => elegidas.has(e.clave)).map(e => e.clave);
-      const p = [];
+      if (SOLO) return;
+      const p = parametrosAbajo();
       if (!(claves.length === POR_DEFECTO.length && POR_DEFECTO.every(c => claves.includes(c)))) p.push(`estaciones=${claves.join(',')}`);
       if (rango !== RANGOS[0]) p.push(`rango=${rango.k}`);
       history.replaceState(null, '', p.length ? `?${p.join('&')}` : location.pathname);
@@ -220,28 +224,27 @@
       for (const b of $('rangos').children) b.setAttribute('aria-checked', b.dataset.k === rango.k);
     }
 
-    // los colores se reparten en el orden de la paleta a medida que se tildan estaciones: cada una toma el primero libre,
-    // lo conserva mientras esté tildada y lo devuelve al destildarla (sin tildar: gris)
-    function repartirColores() {
-      for (const e of estaciones) if (!elegidas.has(e.clave)) e.color = null;
-      const sel = estaciones.filter(e => elegidas.has(e.clave));
-      for (const e of sel) if (!e.color) e.color = COLORES.find(c => !sel.some(o => o.color === c)) || COLORES[sel.indexOf(e) % COLORES.length];
-      for (const e of estaciones) e.lab.style.setProperty('--c', e.color || SIN_COLOR);
+    // el color de cada estación es fijo (coloresPorAltura(), en comun.js); sin tildar, gris
+    function pintarEstaciones() {
+      for (const e of estaciones) e.lab.style.setProperty('--c', elegidas.has(e.clave) ? e.color : SIN_COLOR);
     }
 
     async function cargarEstaciones() {
       let nombres = [];
       const alturas = {};
+      let colores = {};
       try {
         const r = await fetch('/api/estaciones');
-        nombres = (await r.json()).filter(e => e.altura != null && e.presion_abs != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
+        const lista = await r.json();
+        colores = coloresPorAltura(lista);
+        nombres = lista.filter(e => e.altura != null && e.presion_abs != null).map(e => { alturas[e.nombre] = e.altura; return e.nombre; });
       } catch (e) { nombres = ['Moreno']; }
       // de la más alta a la más baja; sin altura, al final
       nombres.sort((a, b) => (alturas[b] ?? -1) - (alturas[a] ?? -1) || a.localeCompare(b));
-      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre), color: null }));
+      estaciones = nombres.map(nombre => ({ nombre, clave: normalizar(nombre), color: colores[nombre] || COLORES[0] }));
 
       const pedidas = leerURL().filter(c => estaciones.some(e => e.clave === c));
-      elegidas = new Set(pedidas.length ? pedidas : POR_DEFECTO);
+      elegidas = new Set(pedidas.length || SOLO ? pedidas : POR_DEFECTO);
 
       const fs = $('estaciones');
       for (const e of estaciones) {
@@ -252,12 +255,12 @@
         lab.appendChild(document.createTextNode(e.nombre));
         inp.addEventListener('change', () => {
           if (inp.checked) elegidas.add(e.clave); else elegidas.delete(e.clave);
-          repartirColores();
+          pintarEstaciones();
           escribirURL();
           cargar(false);
         });
       }
-      repartirColores();
+      pintarEstaciones();
       armarRangos();
       escribirURL();
     }
@@ -265,7 +268,7 @@
     // ---------- datos ----------
     async function traer(e) {
       const k = claveDatos(e);
-      const r = await fetch(`/api/presion/${encodeURIComponent(e.clave)}?horas=${rango.horas}${rango.paso ? `&paso=${rango.paso}` : ''}`);
+      const r = await fetch(`/api/presion/${encodeURIComponent(e.clave)}?horas=${(Date.now() / 1000 - ventana().t0) / 3600}${rango.paso ? `&paso=${rango.paso}` : ''}`);
       if (!r.ok) throw new Error(`${e.nombre}: error ${r.status}`);
       datos[k] = await r.json();
       datos[k].cargado = Date.now();
@@ -371,53 +374,59 @@
 
     // ---------- gráfico ----------
     function dibujar() {
+      dibujarGrafico();
+      figuraAbajo();
+    }
+    function dibujarGrafico() {
       const svg = $('svg');
       svg.replaceChildren();
       $('tooltip').style.display = 'none';
       const ancho = svg.clientWidth || 800;
       // un panel: presión a nivel del mar de cada estación
-      const alto = ancho < 600 ? 320 : 420;
+      const alto = (ancho < 600 ? 320 : 420) - (abajo ? 20 : 0);      // con otra figura abajo, sin las horas: las lleva esa
       svg.setAttribute('viewBox', `0 0 ${ancho} ${alto}`);
       svg.setAttribute('height', alto);
-      const m = { izq: ancho < 600 ? 4 : 12, der: ancho < 600 ? 30 : 44, arr: 10, abj: 24 };
+      const m = { izq: ancho < 600 ? 4 : 12, der: ancho < 600 ? 30 : 44, arr: 10, abj: abajo ? 4 : 24 };
+      const a = arriba();
+      if (a) { m.izq = a.izq; m.der = a.der; }      // figura de abajo: alineada con la de arriba
       const W = ancho - m.izq - m.der;
       const H = alto - m.arr - m.abj;
       const ver = visibles();
 
-      // en los períodos largos, hasta el final del intervalo en curso: la API le pone la hora de su mitad, que puede ser posterior a ahora
-      const ahora = Date.now() / 1000;
-      const t1 = rango.paso ? Math.ceil(ahora / rango.paso) * rango.paso : ahora, t0 = t1 - rango.horas * 3600;
+      const { t0, t1 } = ventana();
       // intervalos de ~2 px; en los períodos largos, de 1 px y no menos que el de la API
       const paso = rango.paso ? Math.max(rango.paso, Math.ceil((t1 - t0) / W)) : Math.ceil((t1 - t0) / (W / 2));
       const nb = Math.ceil((t1 - t0) / paso);
       series = estaciones.filter(e => elegidas.has(e.clave) && datos[claveDatos(e)])
                          .map(e => ({ ...e, ...agrupar(datos[claveDatos(e)], t0, paso, nb) }));
 
-      const x = t => m.izq + (t - t0) / (t1 - t0) * W;
+      const v0 = a ? a.t0 : t0, v1 = a ? a.t1 : t1;      // extremos del eje de tiempo
+      const x = t => m.izq + (t - v0) / (v1 - v0) * W;
       const tb = b => t0 + (b + 0.5) * paso;
       const e = escala(series.flatMap(s => ver.flatMap(({ k }) => s[k])).filter(v => v != null), ancho < 600 ? 5 : 7);
       const y = v => m.arr + H - (v - e.lo) / (e.hi - e.lo) * H;
-      vista = { x, y, t0, t1, m, W, H, paso, nb, tb, ver };
+      vista = { v0, v1, x, y, t0, t1, m, W, H, paso, nb, tb, ver };
 
       el('rect', { x: m.izq, y: m.arr, width: W, height: H, fill: 'var(--panel)' }, svg);
-      const etiqX = m.izq + W + (ancho < 600 ? 5 : 8);   // etiquetas del eje y a la derecha
+      const etiqX = m.izq + W + (ancho < 600 ? 2 : 8);   // etiquetas del eje y a la derecha
       for (let v = Math.ceil(e.lo / e.paso) * e.paso; v <= e.hi; v += e.paso) {
         const yy = Math.round(y(v)) + 0.5;
         el('line', { x1: m.izq, x2: m.izq + W, y1: yy, y2: yy, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         el('text', { x: etiqX, y: y(v) + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = String(+v.toFixed(1));
       }
-      for (const t of ticksTiempo(t0, t1, W)) {
+      for (const t of ticksTiempo(v0, v1, W)) {
         el('line', { x1: x(t), x2: x(t), y1: m.arr, y2: m.arr + H, stroke: 'var(--grid)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+        if (abajo) continue;
         el('line', { x1: x(t), x2: x(t), y1: m.arr + H, y2: m.arr + H + 4, stroke: 'var(--axis)', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
         const xt = Math.min(Math.max(x(t), 18), ancho - 18);   // media etiqueta HH:MM ≈ 17 px
-        el('text', { x: xt, y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '8h' ? fmtHora : rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
+        el('text', { x: xt, y: m.arr + H + 18, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = (rango.k === '7d' ? fmtDia : fmtDiaMes).format(t * 1000);
       }
 
       const vacio = texto => {
         el('text', { x: m.izq + W / 2, y: m.arr + H / 2, 'text-anchor': 'middle', class: 'vacio' }, svg).textContent = texto;
         svg.setAttribute('aria-label', texto);
       };
-      if (!elegidas.size) return vacio('Elegí una o más estaciones');
+      if (!elegidas.size) return vacio(SOLO ? 'Sin datos' : 'Elegí una o más estaciones');
       if (!series.some(s => s.mar.some(v => v != null))) return vacio(`Sin datos en el período (${rango.nombre})`);
 
       // una línea por estación y variable, cortada donde faltan datos
@@ -432,7 +441,7 @@
         });
         return d;
       };
-      const g = el('g', {}, svg);
+      const g = el('g', recorte(svg, el, m, W), svg);
       for (const { k } of ver)
         for (const s of series) el('path', { d: linea(s, k), fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
 
@@ -517,7 +526,7 @@
       const r = svg.getBoundingClientRect();
       const px = (e.clientX - r.left) * (vista.m.izq + vista.W + vista.m.der) / r.width;
       if (px < vista.m.izq - 10 || px > vista.m.izq + vista.W + 10) return ocultar();
-      const t = vista.t0 + (px - vista.m.izq) / vista.W * (vista.t1 - vista.t0);
+      const t = vista.v0 + (px - vista.m.izq) / vista.W * (vista.v1 - vista.v0);
       marcar(Math.min(vista.nb - 1, Math.max(0, Math.floor((t - vista.t0) / vista.paso))));
       sobreElDedo(e);
     };
